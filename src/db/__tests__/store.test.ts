@@ -64,6 +64,25 @@ describe('database', () => {
     expect((await rows('sale_lines')).map((r) => r.costCentavos)).toEqual([2500, 1250]);
   });
 
+  test('the cost of later sales matches the full history', async () => {
+    const productId = await addNoodles();
+    const sell = (qty: number) => store.recordSale({ payment: 'cash', userName: 'Ako', lines: [line(productId, qty)] });
+    const restock = (pesos: number) =>
+      store.recordRestock({ place: 'x', lines: [{ productId, label: 'box', count: 1, packQty: 12, packCostCentavos: pesos * 100 }] });
+    await sell(3);
+    await sell(2);
+    await restock(200);
+    const saleId = await sell(4);
+    await store.voidSale(saleId, 'mali');
+    await sell(4);
+    // A refused sale must not change what is remembered.
+    await expect(store.recordSale({ payment: 'cash', userName: 'Ako', lines: [line(productId, 1), line(productId, 0)] })).rejects.toThrow();
+    await sell(1);
+    const costs = (await rows('sale_lines')).map((r) => r.costCentavos);
+    // 5 left at 12.50 plus 12 for 200.00 is 262.50 for 17 pieces.
+    expect(costs).toEqual([3750, 2500, 6176, 6176, 1544]);
+  });
+
   test('restock adds stock, keeps the pack price and checks off the list', async () => {
     const productId = await addNoodles();
     await db.run(

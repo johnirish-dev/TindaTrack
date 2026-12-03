@@ -4,7 +4,7 @@
  */
 import { normalizeBarcode } from '../logic/barcode';
 import { assertWhole } from '../logic/money';
-import { costOf, inventoryOf, type Movement } from '../logic/stock';
+import { applyMovement, costOf, inventoryOf, type Inventory, type Movement } from '../logic/stock';
 import { reversalOf } from '../logic/undo';
 import { assertCanUndo, assertCanWithdraw, splitPayment, type UtangEntry, type UtangType } from '../logic/utang';
 import { migrate } from './schema';
@@ -106,6 +106,29 @@ export async function openStore(db: Db, { newId, now }: Options) {
     return rows.map((row) => clean<UtangEntry>(row));
   }
 
+  /**
+   * Running cost per product, so a sale need not re-read years of history.
+   * Any other change to a product's stock forgets it, and so does a failed
+   * save. This is correct only with one open store per database.
+   */
+  const running = new Map<string, { inventory: Inventory; lastAt: number }>();
+
+  async function runningOf(tx: Sql, productId: string) {
+    let known = running.get(productId);
+    if (!known) {
+      const history = await movementsOf(tx, productId);
+      known = { inventory: inventoryOf(history), lastAt: history.at(-1)?.at ?? 0 };
+      running.set(productId, known);
+    }
+    return known;
+  }
+
+  const write = <T>(work: (tx: Sql) => Promise<T>): Promise<T> =>
+    db.transaction(work).catch((error) => {
+      running.clear();
+      throw error;
+    });
+
   const addEntry = (tx: Sql, sukiId: string, type: UtangType, amountCentavos: number, extra: Row = {}) =>
     insert(tx, 'utang_entries', { at: now(), ...extra, sukiId, type, amountCentavos });
 
@@ -114,7 +137,7 @@ export async function openStore(db: Db, { newId, now }: Options) {
     utangOf: (sukiId: string) => utangOf(db, sukiId),
 
     addProduct(product: NewProduct): Promise<string> {
-      return db.transaction(async (tx) => {
+      return write(async (tx) => {
         const { units, opening, ...fields } = product;
         const productId = await insert(tx, 'products', fields);
         for (const { barcodes = [], ...unit } of units) {
@@ -165,7 +188,7 @@ export async function openStore(db: Db, { newId, now }: Options) {
     },
 
     recordRestock({ place, lines, at = now() }: NewRestock): Promise<string> {
-      return db.transaction(async (tx) => {
+      return write(async (tx) => {
         const restockId = await insert(tx, 'restocks', { at, place });
         for (const line of lines) {
           assertWhole(line.count, 'count');
@@ -173,6 +196,7 @@ export async function openStore(db: Db, { newId, now }: Options) {
           const qty = line.count * line.packQty;
           const paidCentavos = line.count * line.packCostCentavos;
           await insert(tx, 'restock_lines', { ...line, restockId, paidCentavos });
+          running.delete(line.productId);
           await insert(tx, 'stock_movements', {
             productId: line.productId,
             type: 'restock',
@@ -192,9 +216,10 @@ export async function openStore(db: Db, { newId, now }: Options) {
 
     /** Saves the difference between the count and what was expected. */
     recordCount(productId: string, countedQty: number, reason: string): Promise<string> {
-      return db.transaction(async (tx) => {
+      return write(async (tx) => {
         assertWhole(countedQty, 'countedQty');
         if (!reason.trim()) throw new Error('A reason is needed');
+        running.delete(productId);
         const expected = (await movementsOf(tx, productId)).reduce((sum, m) => sum + m.qty, 0);
         return insert(tx, 'stock_movements', {
           productId,
@@ -209,7 +234,7 @@ export async function openStore(db: Db, { newId, now }: Options) {
 
     /** Selling is never blocked, even when stock shows zero. */
     recordSale({ payment, sukiId, userName, lines, at = now() }: NewSale): Promise<string> {
-      return db.transaction(async (tx) => {
+      return write(async (tx) => {
         if (lines.length === 0) throw new Error('Walang item');
         if (payment === 'utang' && !sukiId) throw new Error('Pumili ng suki');
         const totalCentavos = lines.reduce((sum, line) => sum + line.totalCentavos, 0);
@@ -217,8 +242,9 @@ export async function openStore(db: Db, { newId, now }: Options) {
         for (const line of lines) {
           assertWhole(line.baseQty, 'baseQty');
           assertWhole(line.totalCentavos, 'totalCentavos');
-          // Read again for each line, so a repeated product is costed in turn.
-          const costCentavos = costOf(inventoryOf(await movementsOf(tx, line.productId)), line.baseQty);
+          // Updated after each line, so a repeated product is costed in turn.
+          const known = await runningOf(tx, line.productId);
+          const costCentavos = costOf(known.inventory, line.baseQty);
           await insert(tx, 'sale_lines', { ...line, saleId, costCentavos });
           await insert(tx, 'stock_movements', {
             productId: line.productId,
@@ -227,6 +253,12 @@ export async function openStore(db: Db, { newId, now }: Options) {
             at,
             saleId,
           });
+          // A back-dated sale belongs earlier in the history: re-read next time.
+          if (at < known.lastAt) running.delete(line.productId);
+          else {
+            const movement: Movement = { id: '', type: 'sale', qty: -line.baseQty, at };
+            running.set(line.productId, { inventory: applyMovement(known.inventory, movement), lastAt: at });
+          }
         }
         if (payment === 'utang') await addEntry(tx, sukiId!, 'charge', totalCentavos, { at, saleId });
         return saleId;
@@ -235,7 +267,7 @@ export async function openStore(db: Db, { newId, now }: Options) {
 
     /** Returns the stock and removes the utang together, keeping the history. */
     voidSale(saleId: string, reason: string): Promise<void> {
-      return db.transaction(async (tx) => {
+      return write(async (tx) => {
         const [sale] = await tx.all<{ sukiId: string | null; voidedAt: number | null }>(
           'SELECT sukiId, voidedAt FROM sales WHERE id = ?',
           [saleId],
@@ -243,6 +275,7 @@ export async function openStore(db: Db, { newId, now }: Options) {
         if (!sale || sale.voidedAt !== null) throw new Error('That sale does not exist or was already undone');
         if (!reason.trim()) throw new Error('A reason is needed');
         const time = now();
+        running.clear();
 
         if (sale.sukiId) {
           const entries = await utangOf(tx, sale.sukiId);
@@ -271,12 +304,12 @@ export async function openStore(db: Db, { newId, now }: Options) {
 
     addSuki(name: string): Promise<string> {
       if (!name.trim()) throw new Error('Kailangan ng pangalan');
-      return db.transaction((tx) => insert(tx, 'suki', { name: name.trim() }));
+      return write((tx) => insert(tx, 'suki', { name: name.trim() }));
     },
 
     /** Money handed over for utang. Any extra becomes left money. */
     payUtang(sukiId: string, amountCentavos: number): Promise<void> {
-      return db.transaction(async (tx) => {
+      return write(async (tx) => {
         const split = splitPayment(await utangOf(tx, sukiId), amountCentavos);
         if (split.paymentCentavos > 0) await addEntry(tx, sukiId, 'payment', split.paymentCentavos);
         if (split.depositCentavos > 0) await addEntry(tx, sukiId, 'deposit', split.depositCentavos);
@@ -284,14 +317,14 @@ export async function openStore(db: Db, { newId, now }: Options) {
     },
 
     leaveMoney(sukiId: string, amountCentavos: number, note?: string): Promise<void> {
-      return db.transaction(async (tx) => {
+      return write(async (tx) => {
         assertWhole(amountCentavos, 'amountCentavos');
         await addEntry(tx, sukiId, 'deposit', amountCentavos, { note });
       });
     },
 
     takeMoney(sukiId: string, amountCentavos: number, note?: string): Promise<void> {
-      return db.transaction(async (tx) => {
+      return write(async (tx) => {
         assertCanWithdraw(await utangOf(tx, sukiId), amountCentavos);
         await addEntry(tx, sukiId, 'withdrawal', amountCentavos, { note });
       });
@@ -299,7 +332,7 @@ export async function openStore(db: Db, { newId, now }: Options) {
 
     /** Only when the user chooses to: left money pays some utang. */
     useLeftMoneyForUtang(sukiId: string, amountCentavos: number): Promise<void> {
-      return db.transaction(async (tx) => {
+      return write(async (tx) => {
         const entries = await utangOf(tx, sukiId);
         assertCanWithdraw(entries, amountCentavos);
         if (splitPayment(entries, amountCentavos).depositCentavos > 0) throw new Error('Mas malaki sa utang');
@@ -310,7 +343,7 @@ export async function openStore(db: Db, { newId, now }: Options) {
 
     /** For payments and left money. A sale's utang is undone with voidSale. */
     undoUtang(entryId: string, reason: string): Promise<void> {
-      return db.transaction(async (tx) => {
+      return write(async (tx) => {
         const [row] = await tx.all<{ sukiId: string; saleId: string | null }>(
           'SELECT sukiId, saleId FROM utang_entries WHERE id = ?',
           [entryId],

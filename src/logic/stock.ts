@@ -35,7 +35,7 @@ export type Inventory = {
   costKnown: boolean;
 };
 
-const EMPTY: Inventory = { qty: 0, valueCentavos: 0, unitCentavos: 0, unitQty: 1, costKnown: false };
+export const EMPTY_INVENTORY: Inventory = { qty: 0, valueCentavos: 0, unitCentavos: 0, unitQty: 1, costKnown: false };
 
 /** The cost of taking qty out of this inventory. */
 export function costOf(inventory: Inventory, qty: number): number {
@@ -45,7 +45,8 @@ export function costOf(inventory: Inventory, qty: number): number {
   return valueCentavos + divideRounded((qty - onHand) * unitCentavos, unitQty);
 }
 
-function apply(before: Inventory, movement: Movement): Inventory {
+/** The inventory after one more change, newer than everything before it. */
+export function applyMovement(before: Inventory, movement: Movement): Inventory {
   const qty = before.qty + movement.qty;
   let { valueCentavos, unitCentavos, unitQty, costKnown } = before;
 
@@ -86,5 +87,5 @@ export function inventoryOf(movements: Movement[]): Inventory {
   return activeEntries(movements)
     .slice()
     .sort((a, b) => a.at - b.at || (a.seq ?? 0) - (b.seq ?? 0))
-    .reduce(apply, EMPTY);
+    .reduce(applyMovement, EMPTY_INVENTORY);
 }
