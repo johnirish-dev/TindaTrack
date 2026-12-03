@@ -1,0 +1,35 @@
+# Private working notes
+CLAUDE.md
+HANDOFF.md
+
+# Secrets and signing keys (never commit)
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.p12
+*.p8
+*.pem
+*.key
+credentials.json
+
+# Backups and database files (contain customer names)
+backups/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+
+# Dependencies and build output
+node_modules/
+.expo/
+dist/
+android/
+ios/
+*.apk
+*.aab
+expo-env.d.ts
+.kotlin/
+*.tsbuildinfo
+npm-debug.*
