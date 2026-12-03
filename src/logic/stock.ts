@@ -9,6 +9,8 @@ export type Movement = Undoable & {
   qty: number;
   /** What this stock cost in total: restocks, and opening stock counted in. */
   paidCentavos?: number;
+  /** Order of saving, used when two changes have the same time. */
+  seq?: number;
 };
 
 /** Stock is always added up from the entries, never stored as one number. */
@@ -83,6 +85,6 @@ function apply(before: Inventory, movement: Movement): Inventory {
 export function inventoryOf(movements: Movement[]): Inventory {
   return activeEntries(movements)
     .slice()
-    .sort((a, b) => a.at - b.at)
+    .sort((a, b) => a.at - b.at || (a.seq ?? 0) - (b.seq ?? 0))
     .reduce(apply, EMPTY);
 }

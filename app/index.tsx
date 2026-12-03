@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { runSelfTest } from '../src/db/selfTest';
 import { createScanFilter } from '../src/logic/scanFilter';
 
 const BARCODE_TYPES: BarcodeType[] = ['ean13', 'ean8', 'upc_a', 'upc_e', 'code128'];
@@ -19,6 +20,12 @@ export default function ScanTest() {
   const [typed, setTyped] = useState('');
   const beep = useAudioPlayer(require('../assets/beep.wav'));
   const [filter] = useState(createScanFilter);
+  const [report, setReport] = useState<string[]>([]);
+
+  function testDatabase() {
+    setReport(['Sinusubukan...']);
+    runSelfTest().then(setReport, (error) => setReport([`FAIL  ${String(error)}`]));
+  }
 
   function addItem(code: string, source: string) {
     beep.seekTo(0);
@@ -49,6 +56,15 @@ export default function ScanTest() {
   const header = (
     <View style={styles.header}>
       <Text style={styles.title}>Scan test</Text>
+
+      <Pressable style={styles.button} onPress={testDatabase}>
+        <Text style={styles.buttonText}>DB self-test</Text>
+      </Pressable>
+      {report.map((text) => (
+        <Text key={text} style={styles.code}>
+          {text}
+        </Text>
+      ))}
 
       {permission?.granted ? (
         <CameraView

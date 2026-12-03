@@ -62,6 +62,15 @@ describe('cost of stock', () => {
     expect(costOf(inventory, 1)).toBe(1250);
   });
 
+  test('changes at the same time follow the order they were saved', () => {
+    const history: Movement[] = [
+      { id: 'c', at: 2, seq: 3, type: 'restock', qty: 10, paidCentavos: 20000 },
+      { id: 'b', at: 2, seq: 2, type: 'sale', qty: -10 },
+      { id: 'a', at: 1, seq: 1, type: 'restock', qty: 10, paidCentavos: 10000 },
+    ];
+    expect(inventoryOf(history).valueCentavos).toBe(20000);
+  });
+
   test('a count that finds more keeps the same unit cost', () => {
     const inventory = inventoryOf([move('restock', 10, 10000), move('count', 2)]);
     expect(inventory).toMatchObject({ qty: 12, valueCentavos: 12000 });

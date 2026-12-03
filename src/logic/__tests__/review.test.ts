@@ -72,6 +72,11 @@ describe('shopping list input', () => {
   });
 });
 
+test('undoing a count does not repeat what was counted', () => {
+  const count = { id: 'c', at: 1, qty: -3, countedQty: 7 };
+  expect(reversalOf([count], 'c', 'u', 2, 'mali')).not.toHaveProperty('countedQty');
+});
+
 test('undo cancels every amount and does not copy private or sync fields', () => {
   const line = { id: 'l', at: 1, count: 2, baseQty: 24, totalCentavos: 3000, costCentavos: 2500, note: 'x', createdAt: 1 };
   const undo = reversalOf([line], 'l', 'u', 2, 'mali');
