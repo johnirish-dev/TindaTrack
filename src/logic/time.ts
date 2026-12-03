@@ -1,0 +1,14 @@
+/**
+ * "Today" follows Philippine time, which is always UTC+8 (no daylight saving).
+ * Times are stored as milliseconds; a day is written as "2026-12-03".
+ */
+const MANILA_OFFSET_MS = 8 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export function manilaDay(at: number): string {
+  return new Date(at + MANILA_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+export function addDays(day: string, count: number): string {
+  return new Date(Date.parse(`${day}T00:00:00Z`) + count * DAY_MS).toISOString().slice(0, 10);
+}

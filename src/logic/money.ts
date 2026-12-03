@@ -1,0 +1,36 @@
+/**
+ * All money is a whole number of centavos (₱1 = 100). Whole numbers do not
+ * drift the way decimals do when added many times.
+ */
+
+export function assertWhole(value: number, name: string): void {
+  if (!Number.isSafeInteger(value)) throw new Error(`${name} must be a whole number, got ${value}`);
+}
+
+/** numerator / denominator, rounded to the nearest whole number, halves up. */
+export function divideRounded(numerator: number, denominator: number): number {
+  assertWhole(numerator, 'numerator');
+  assertWhole(denominator, 'denominator');
+  if (numerator < 0 || denominator <= 0) throw new Error('Only for zero or positive amounts');
+  return Math.floor((2 * numerator + denominator) / (2 * denominator));
+}
+
+/** To a whole peso: .50 and up goes up, below .50 goes down. */
+export function roundToPeso(centavos: number): number {
+  return divideRounded(centavos, 100) * 100;
+}
+
+export function formatPeso(centavos: number): string {
+  assertWhole(centavos, 'centavos');
+  const absolute = Math.abs(centavos);
+  const pesos = String(Math.floor(absolute / 100)).replace(/\B(?=(\d{3})+$)/g, ',');
+  const cents = String(absolute % 100).padStart(2, '0');
+  return `${centavos < 0 ? '-' : ''}₱${pesos}.${cents}`;
+}
+
+/** Reads what a person typed, such as "12.5" or "₱1,000". Null if unclear. */
+export function parsePeso(text: string): number | null {
+  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(text.replace(/[₱,\s]/g, ''));
+  if (!match) return null;
+  return Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'));
+}

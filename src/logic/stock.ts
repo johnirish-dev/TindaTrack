@@ -1,0 +1,84 @@
+import { assertWhole, divideRounded } from './money';
+import { activeEntries, type Undoable } from './undo';
+
+export type MovementType = 'sale' | 'restock' | 'count' | 'household' | 'spoilage' | 'return';
+
+/** One change in stock. qty is positive for stock in, negative for stock out. */
+export type Movement = Undoable & {
+  type: MovementType;
+  qty: number;
+  /** What this stock cost in total: restocks, and opening stock counted in. */
+  paidCentavos?: number;
+};
+
+/** Stock is always added up from the entries, never stored as one number. */
+export function stockOnHand(movements: Movement[]): number {
+  return activeEntries(movements).reduce((sum, movement) => sum + movement.qty, 0);
+}
+
+/** A stock count saves the difference from what was expected. */
+export function countDifference(movements: Movement[], countedQty: number): number {
+  assertWhole(countedQty, 'countedQty');
+  return countedQty - stockOnHand(movements);
+}
+
+export type Inventory = {
+  qty: number;
+  /** What the stock on hand cost altogether. */
+  valueCentavos: number;
+  /** The latest known cost: unitCentavos paid for unitQty. */
+  unitCentavos: number;
+  unitQty: number;
+};
+
+const EMPTY: Inventory = { qty: 0, valueCentavos: 0, unitCentavos: 0, unitQty: 1 };
+
+/** The cost of taking qty out of this inventory. */
+export function costOf(inventory: Inventory, qty: number): number {
+  const { qty: onHand, valueCentavos, unitCentavos, unitQty } = inventory;
+  if (onHand <= 0) return divideRounded(qty * unitCentavos, unitQty);
+  if (qty <= onHand) return divideRounded(valueCentavos * qty, onHand);
+  return valueCentavos + divideRounded((qty - onHand) * unitCentavos, unitQty);
+}
+
+function apply(before: Inventory, movement: Movement): Inventory {
+  const qty = before.qty + movement.qty;
+  let { valueCentavos, unitCentavos, unitQty } = before;
+
+  // Opening stock is a count that carries its cost, so it is treated like a restock.
+  if (movement.type === 'restock' || (movement.qty > 0 && movement.paidCentavos !== undefined)) {
+    const paid = movement.paidCentavos ?? 0;
+    assertWhole(paid, 'paidCentavos');
+    if (movement.qty <= 0) throw new Error('A restock must add stock');
+    // With nothing (or less) on hand, there is no old cost to blend with.
+    if (before.qty <= 0) {
+      unitCentavos = paid;
+      unitQty = movement.qty;
+      valueCentavos = qty > 0 ? divideRounded(paid * qty, movement.qty) : 0;
+    } else {
+      valueCentavos += paid;
+      unitCentavos = valueCentavos;
+      unitQty = qty;
+    }
+  } else if (movement.qty < 0) {
+    if (before.qty > 0) {
+      unitCentavos = valueCentavos;
+      unitQty = before.qty;
+    }
+    valueCentavos = qty > 0 ? valueCentavos - costOf(before, -movement.qty) : 0;
+  } else {
+    valueCentavos = qty > 0 ? valueCentavos + divideRounded(Math.min(movement.qty, qty) * unitCentavos, unitQty) : 0;
+  }
+  return { qty, valueCentavos, unitCentavos, unitQty };
+}
+
+/**
+ * Replays the history in order, so undoing an old restock gives the right
+ * cost today. Costs already saved on past sales are not changed.
+ */
+export function inventoryOf(movements: Movement[]): Inventory {
+  return activeEntries(movements)
+    .slice()
+    .sort((a, b) => a.at - b.at)
+    .reduce(apply, EMPTY);
+}
