@@ -37,6 +37,9 @@ function urgency(c: Candidate, qty: number): number | null {
  */
 export function suggestList(candidates: Candidate[], budgetCentavos: number): ListItem[] {
   assertWhole(budgetCentavos, 'budgetCentavos');
+  if (new Set(candidates.map((c) => c.productId)).size !== candidates.length) {
+    throw new Error('Give one pack size per product');
+  }
   const usable = candidates.filter((c) => c.packQty > 0 && c.packCostCentavos > 0);
   const list = new Map<string, ListItem>();
   let remaining = budgetCentavos;
@@ -66,6 +69,8 @@ export function listTotal(list: ListItem[]): number {
 /** Adds an item or changes its quantity by hand. Zero packs removes it. */
 export function setItem(list: ListItem[], item: Omit<ListItem, 'boughtQty'>): ListItem[] {
   assertWhole(item.packs, 'packs');
+  assertWhole(item.packQty, 'packQty');
+  if (item.packQty <= 0) throw new Error('A pack must hold at least 1');
   const existing = list.find((i) => i.productId === item.productId);
   const next = { ...item, boughtQty: existing?.boughtQty ?? 0 };
   if (item.packs <= 0) return list.filter((i) => i.productId !== item.productId);

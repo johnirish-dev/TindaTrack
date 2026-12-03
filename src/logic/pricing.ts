@@ -3,7 +3,8 @@ import { assertWhole, divideRounded } from './money';
 export const PROFIT_PERCENTS = [10, 20, 30] as const;
 
 /**
- * Cost plus a percentage, rounded to a whole peso (.50 and up goes up).
+ * Cost plus a percentage, rounded to a whole peso (.50 and up goes up),
+ * never less than ₱1.
  * Example: 12 pieces cost ₱150; one piece plus 20% is ₱15.
  */
 export function suggestedPrice(
@@ -13,7 +14,8 @@ export function suggestedPrice(
   percent: number,
 ): number {
   assertWhole(percent, 'percent');
-  return divideRounded(paidCentavos * sellingQty * (100 + percent), paidForQty * 100 * 100) * 100;
+  const pesos = divideRounded(paidCentavos * sellingQty * (100 + percent), paidForQty * 100 * 100);
+  return Math.max(1, pesos) * 100;
 }
 
 /** Rounding down can put a cheap item under its cost, so the app warns. */

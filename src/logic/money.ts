@@ -30,7 +30,9 @@ export function formatPeso(centavos: number): string {
 
 /** Reads what a person typed, such as "12.5" or "₱1,000". Null if unclear. */
 export function parsePeso(text: string): number | null {
-  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(text.replace(/[₱,\s]/g, ''));
+  // A comma is accepted only between groups of three digits.
+  const match = /^₱?\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?$/.exec(text.trim());
   if (!match) return null;
-  return Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'));
+  const centavos = Number(match[1].replace(/,/g, '')) * 100 + Number((match[2] ?? '').padEnd(2, '0'));
+  return Number.isSafeInteger(centavos) ? centavos : null;
 }

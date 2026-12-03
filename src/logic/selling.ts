@@ -1,4 +1,4 @@
-import { assertWhole, divideRounded, formatPeso, roundToPeso } from './money';
+import { assertWhole, divideRounded, formatPeso } from './money';
 
 /**
  * One way of selling a product. Quantities are in the product's base unit:
@@ -22,15 +22,17 @@ export function lineFor(option: SellOption, count: number): Line {
 
 /**
  * A custom weight. A size with its own price keeps that price; any other is
- * worked out from the per-kilo option and rounded to a peso (at least ₱1).
+ * worked out from the per-kilo option and rounded to a peso (at least ₱1),
+ * and never costs less than a smaller priced size.
  */
 export function optionForQuantity(presets: SellOption[], perKilo: SellOption, grams: number): SellOption {
   assertWhole(grams, 'grams');
   if (grams <= 0) throw new Error('Quantity must be more than zero');
   const preset = presets.find((option) => option.baseQty === grams);
   if (preset) return preset;
-  const exact = divideRounded(perKilo.priceCentavos * grams, perKilo.baseQty);
-  return { label: `${grams} g`, baseQty: grams, priceCentavos: Math.max(100, roundToPeso(exact)) };
+  const rounded = divideRounded(perKilo.priceCentavos * grams, perKilo.baseQty * 100) * 100;
+  const smaller = presets.filter((option) => option.baseQty < grams).map((option) => option.priceCentavos);
+  return { label: `${grams} g`, baseQty: grams, priceCentavos: Math.max(100, rounded, ...smaller) };
 }
 
 /** A peso amount, such as "₱23 na bigas": the weight is an estimate. */
@@ -39,11 +41,11 @@ export function optionForAmount(presets: SellOption[], perKilo: SellOption, cent
   if (centavos <= 0) throw new Error('Amount must be more than zero');
   const preset = presets.find((option) => option.priceCentavos === centavos);
   if (preset) return preset;
-  return {
-    label: formatPeso(centavos),
-    baseQty: divideRounded(centavos * perKilo.baseQty, perKilo.priceCentavos),
-    priceCentavos: centavos,
-  };
+  // Less money than a priced size must not get that size's weight or more.
+  const limits = presets.filter((option) => option.priceCentavos > centavos).map((option) => option.baseQty - 1);
+  const grams = Math.min(divideRounded(centavos * perKilo.baseQty, perKilo.priceCentavos), ...limits);
+  if (grams <= 0) throw new Error('Amount is too small');
+  return { label: formatPeso(centavos), baseQty: grams, priceCentavos: centavos };
 }
 
 export function saleTotal(lines: Line[]): number {

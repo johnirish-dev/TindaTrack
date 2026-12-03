@@ -29,9 +29,11 @@ export type Inventory = {
   /** The latest known cost: unitCentavos paid for unitQty. */
   unitCentavos: number;
   unitQty: number;
+  /** False until something with a price has come in. */
+  costKnown: boolean;
 };
 
-const EMPTY: Inventory = { qty: 0, valueCentavos: 0, unitCentavos: 0, unitQty: 1 };
+const EMPTY: Inventory = { qty: 0, valueCentavos: 0, unitCentavos: 0, unitQty: 1, costKnown: false };
 
 /** The cost of taking qty out of this inventory. */
 export function costOf(inventory: Inventory, qty: number): number {
@@ -43,15 +45,16 @@ export function costOf(inventory: Inventory, qty: number): number {
 
 function apply(before: Inventory, movement: Movement): Inventory {
   const qty = before.qty + movement.qty;
-  let { valueCentavos, unitCentavos, unitQty } = before;
+  let { valueCentavos, unitCentavos, unitQty, costKnown } = before;
 
   // Opening stock is a count that carries its cost, so it is treated like a restock.
-  if (movement.type === 'restock' || (movement.qty > 0 && movement.paidCentavos !== undefined)) {
+  if (movement.type === 'restock' || (movement.qty > 0 && movement.paidCentavos != null)) {
     const paid = movement.paidCentavos ?? 0;
     assertWhole(paid, 'paidCentavos');
     if (movement.qty <= 0) throw new Error('A restock must add stock');
-    // With nothing (or less) on hand, there is no old cost to blend with.
-    if (before.qty <= 0) {
+    // With nothing (or less) on hand, or stock of unknown cost, there is no old
+    // cost to blend with: everything on hand takes the new cost.
+    if (before.qty <= 0 || !before.costKnown) {
       unitCentavos = paid;
       unitQty = movement.qty;
       valueCentavos = qty > 0 ? divideRounded(paid * qty, movement.qty) : 0;
@@ -60,6 +63,7 @@ function apply(before: Inventory, movement: Movement): Inventory {
       unitCentavos = valueCentavos;
       unitQty = qty;
     }
+    costKnown = true;
   } else if (movement.qty < 0) {
     if (before.qty > 0) {
       unitCentavos = valueCentavos;
@@ -69,7 +73,7 @@ function apply(before: Inventory, movement: Movement): Inventory {
   } else {
     valueCentavos = qty > 0 ? valueCentavos + divideRounded(Math.min(movement.qty, qty) * unitCentavos, unitQty) : 0;
   }
-  return { qty, valueCentavos, unitCentavos, unitQty };
+  return { qty, valueCentavos, unitCentavos, unitQty, costKnown };
 }
 
 /**

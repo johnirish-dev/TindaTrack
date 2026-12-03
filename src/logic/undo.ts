@@ -21,7 +21,9 @@ export function reversalOf<T extends Undoable>(
   if (!target) throw new Error('That entry does not exist or was already undone');
   if (!reason.trim()) throw new Error('A reason is needed');
   const reversal: Record<string, unknown> = { ...target, id: newId, at, reversesId: targetId, reason: reason.trim() };
-  for (const field of ['qty', 'amountCentavos', 'paidCentavos']) {
+  // The data layer gives the new row its own sync times; notes are not copied.
+  for (const field of ['note', 'createdAt', 'updatedAt', 'deletedAt']) delete reversal[field];
+  for (const field of ['qty', 'baseQty', 'count', 'amountCentavos', 'paidCentavos', 'totalCentavos', 'costCentavos']) {
     const value = reversal[field];
     if (typeof value === 'number') reversal[field] = -value;
   }
