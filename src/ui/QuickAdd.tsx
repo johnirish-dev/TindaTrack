@@ -6,7 +6,8 @@ import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput } from 'react-native';
 
 import type { Store } from '../db/store';
-import { emptyForm, toProduct, type BaseUnit } from '../logic/productForm';
+import { emptyForm, oddAmount, toProduct, type BaseUnit } from '../logic/productForm';
+import { confirm } from './confirm';
 
 type Props = { store: Store; barcode: string; onDone: (productId: string) => void };
 
@@ -24,6 +25,8 @@ export function QuickAdd({ store, barcode, onDone }: Props) {
     try {
       const form = emptyForm(baseUnit);
       const product = toProduct({ ...form, name, stock, sizes: [{ ...form.sizes[0], price, barcode }] });
+      const question = oddAmount(product);
+      if (question && !(await confirm('Check the amount', question, 'Yes, save'))) return setBusy(false);
       onDone(await store.addProduct(product));
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error));

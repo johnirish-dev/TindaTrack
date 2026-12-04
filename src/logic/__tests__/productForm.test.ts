@@ -1,6 +1,6 @@
 import { describe, expect, test } from '@jest/globals';
 
-import { emptyForm, emptySize, parseQty, toProduct, type ProductForm } from '../productForm';
+import { emptyForm, emptySize, oddAmount, parseQty, toProduct, type ProductForm } from '../productForm';
 
 const noodles = (change: Partial<ProductForm> = {}): ProductForm => ({
   ...emptyForm(),
@@ -36,6 +36,18 @@ describe('product form', () => {
     expect(() => toProduct(sugar([quarter]))).toThrow('1 kilo');
     expect(() => toProduct(sugar([quarter, emptySize('1 kilo', '1')]))).toThrow('1 kilo');
     expect(toProduct(sugar([quarter, { ...emptySize('1 kilo', '1'), price: '95' }])).units).toHaveLength(2);
+  });
+
+  test('clearing a price leaves the size usable for buying', () => {
+    const box = { ...emptySize('box', '12'), isPurchase: false };
+    expect(toProduct(noodles({ sizes: [...noodles().sizes, box] })).units[1]).toMatchObject({ isSale: false, isPurchase: true });
+  });
+
+  test('questions an amount that looks like grams typed as kilos', () => {
+    const rice = (stock: string) =>
+      toProduct({ ...emptyForm('gram'), name: 'Rice', stock, sizes: [{ ...emptySize('1 kilo', '1'), price: '55' }] });
+    expect(oddAmount(rice('25'))).toBeNull();
+    expect(oddAmount(rice('250'))).toContain('250 kilos');
   });
 
   test('says what is wrong', () => {

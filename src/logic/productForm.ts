@@ -67,6 +67,17 @@ export function typedCost(form: ProductForm): { paidCentavos: number; forQty: nu
   return paidCentavos && forQty ? { paidCentavos, forQty } : null;
 }
 
+/** More kilos than this is probably grams typed by mistake. */
+const MANY_GRAMS = 100_000;
+
+/** A question to ask before saving, or null when nothing looks odd. */
+export function oddAmount(product: NewProduct): string | null {
+  if (product.baseUnit !== 'gram') return null;
+  const amounts = [...product.units.map((unit) => unit.baseQty), product.opening?.qty ?? 0, product.lowStockQty];
+  const most = Math.max(...amounts);
+  return most > MANY_GRAMS ? `You entered ${most / 1000} kilos. Is that right?` : null;
+}
+
 /** Throws a short message for the first thing that is missing or unclear. */
 export function toProduct(form: ProductForm): NewProduct {
   const name = form.name.trim();
@@ -104,7 +115,7 @@ export function toProduct(form: ProductForm): NewProduct {
       priceCentavos,
       // A size with no price is only for buying, such as a sack.
       isSale: sold,
-      isPurchase: size.isPurchase ?? (!sold || (form.baseUnit === 'piece' && baseQty > 1)),
+      isPurchase: !sold || (size.isPurchase ?? (form.baseUnit === 'piece' && baseQty > 1)),
       quickButton: size.quickButton ?? form.baseUnit === 'gram',
       barcodes: codes,
     };

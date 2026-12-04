@@ -275,7 +275,9 @@ export async function openStore(db: Db, { newId, now }: Options) {
     updateProduct(productId: string, product: NewProduct): Promise<void> {
       return write(async (tx) => {
         const { name, category, baseUnit, lowStockQty, units } = product;
-        const [before] = await tx.all<{ baseUnit: string }>('SELECT baseUnit FROM products WHERE id = ?', [productId]);
+        const [before] = await tx.all<{ baseUnit: string }>('SELECT baseUnit FROM products WHERE id = ? AND deletedAt IS NULL', [
+          productId,
+        ]);
         if (!before) throw new Error('This product no longer exists');
         // Pieces and grams must never be added into one stock total.
         if (before.baseUnit !== baseUnit && (await movementsOf(tx, productId)).length > 0) {
@@ -296,7 +298,10 @@ export async function openStore(db: Db, { newId, now }: Options) {
         for (const { id } of saved.filter((unit) => !kept.includes(unit.id))) {
           await tx.run('UPDATE product_units SET deletedAt = ?, updatedAt = ? WHERE id = ?', [time, time, id]);
         }
-        for (const unit of units) await saveUnit(tx, productId, unit);
+        for (const unit of units) {
+          if (unit.id && !saved.some((old) => old.id === unit.id)) throw new Error('This size no longer exists');
+          await saveUnit(tx, productId, unit);
+        }
       });
     },
 

@@ -28,11 +28,14 @@ export function formatPeso(centavos: number): string {
   return `${centavos < 0 ? '-' : ''}₱${pesos}.${cents}`;
 }
 
+/** Far above any store amount; stops a barcode typed into a money box. */
+const MAX_TYPED_CENTAVOS = 100_000_000;
+
 /** Reads what a person typed, such as "12.5" or "₱1,000". Null if unclear. */
 export function parsePeso(text: string): number | null {
   // A comma is accepted only between groups of three digits.
   const match = /^₱?\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?$/.exec(text.trim());
   if (!match) return null;
   const centavos = Number(match[1].replace(/,/g, '')) * 100 + Number((match[2] ?? '').padEnd(2, '0'));
-  return Number.isSafeInteger(centavos) ? centavos : null;
+  return centavos <= MAX_TYPED_CENTAVOS ? centavos : null;
 }

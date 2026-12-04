@@ -1,28 +1,15 @@
 import { Link, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 
 import { backupStatus, pickBackup, readSafetyCopy, restoreBackup, saveBackupToPhone, shareBackup } from '../../src/db/backupPhone';
 import type { Backup } from '../../src/db/backup';
 import { useStore } from '../../src/db/StoreProvider';
 import { manilaDay } from '../../src/logic/time';
+import { confirm } from '../../src/ui/confirm';
 import { Screen } from '../../src/ui/Screen';
 
 type Status = Awaited<ReturnType<typeof backupStatus>>;
-
-function confirm(title: string, message: string, yes: string): Promise<boolean> {
-  return new Promise((resolve) =>
-    Alert.alert(
-      title,
-      message,
-      [
-        { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
-        { text: yes, onPress: () => resolve(true) },
-      ],
-      { cancelable: true, onDismiss: () => resolve(false) },
-    ),
-  );
-}
 
 export default function More() {
   const { store, isDemo, revision, changeData } = useStore();
@@ -81,7 +68,7 @@ export default function More() {
       const ok = await confirm(
         'Replace everything?',
         `All ${chosen.demo ? 'DEMO' : 'real'} data will be replaced by the backup from ${manilaDay(chosen.createdAt)} ` +
-          `(${chosen.tables.products.length} products, ${chosen.tables.sales.length} sales).`,
+          `(${chosen.tables.products.filter((row) => row.deletedAt === null).length} products, ${chosen.tables.sales.filter((row) => row.voidedAt === null).length} sales).`,
         'Restore',
       );
       if (!ok) return '';

@@ -37,7 +37,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const opening = useRef(false);
 
   async function reopen() {
-    const opened = await openActive();
+    let opened: Opened;
+    try {
+      opened = await openActive();
+    } catch (problem) {
+      current.current = null;
+      setState(undefined);
+      setError(String(problem));
+      throw problem;
+    }
     current.current = opened;
     setState((before) => ({ opened, revision: (before?.revision ?? 0) + 1 }));
   }
@@ -45,7 +53,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (opening.current) return;
     opening.current = true;
-    reopen().catch((problem) => setError(String(problem)));
+    reopen().catch(() => {});
   }, []);
 
   async function changeData(work: (opened: Opened) => Promise<void>, { keepOpen } = { keepOpen: false }) {

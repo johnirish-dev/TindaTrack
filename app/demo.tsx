@@ -38,8 +38,6 @@ export default function Demo() {
   return (
     <View style={styles.screen}>
       <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.banner}>DEMO: made-up data</Text>
-
         <Pressable
           style={[styles.button, busy && styles.off]}
           disabled={busy}
@@ -71,7 +69,6 @@ export default function Demo() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#fff' },
   content: { padding: 16, gap: 10 },
-  banner: { backgroundColor: '#ffd400', color: '#000', fontSize: 22, fontWeight: 'bold', padding: 12, textAlign: 'center' },
   button: { minHeight: 56, justifyContent: 'center', alignItems: 'center', backgroundColor: '#0b5d1e', borderRadius: 8 },
   off: { opacity: 0.5 },
   buttonText: { color: '#fff', fontSize: 18, fontWeight: 'bold' },

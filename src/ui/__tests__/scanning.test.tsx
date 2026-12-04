@@ -56,6 +56,7 @@ test('an unknown barcode is reported, then found once quick-added', async () => 
   await render(<ScanToProduct store={store} onKnown={known} onUnknown={unknown} />);
   await scan();
   const [product] = await store.listProducts();
+  expect(done).toHaveBeenCalledWith(product.id);
   await waitFor(() => expect(known).toHaveBeenCalledWith(product.id));
 });
 

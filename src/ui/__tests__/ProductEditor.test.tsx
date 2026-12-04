@@ -81,6 +81,41 @@ test('changes the price of a saved product', async () => {
   expect(await store.listProducts()).toMatchObject([{ priceCentavos: 5600, stock: 5000 }]);
 });
 
+test('editing keeps every size and barcode, even after switching the way of selling', async () => {
+  const productId = await store.addProduct({
+    name: 'Noodles',
+    category: 'Food',
+    baseUnit: 'piece',
+    lowStockQty: 0,
+    units: [
+      { label: 'piece', baseQty: 1, priceCentavos: 1500, barcodes: ['4006381333931'] },
+      { label: 'box', baseQty: 12, priceCentavos: 17000, barcodes: ['9780306406157'] },
+    ],
+  });
+  const before = await store.getProduct(productId);
+  await render(<ProductEditor store={store} productId={productId} onDone={done} />);
+  await screen.findByDisplayValue('Noodles');
+  await fireEvent.press(screen.getByText('Loose (by kilo)'));
+  await fireEvent.press(screen.getByText('Per piece'));
+  await fireEvent.press(screen.getByText('Save'));
+
+  await waitFor(() => expect(done).toHaveBeenCalled());
+  const after = await store.getProduct(productId);
+  expect(after.units.map((u) => [u.id, u.priceCentavos, u.barcodes])).toEqual(
+    before.units.map((u) => [u.id, u.priceCentavos, u.barcodes]),
+  );
+});
+
+test('a barcode typed into the money box does not crash the screen', async () => {
+  await render(<ProductEditor store={store} onDone={done} />);
+  await type('Total amount paid', '4806502345678');
+  await type('For how many pieces', '12');
+  expect(screen.queryByText(/\+20%/)).toBeNull();
+  await type('Total amount paid', '999999');
+  await type('Pieces inside', '9999999');
+  expect(screen.getByText('Sizes and prices')).toBeTruthy();
+});
+
 test('fills the barcode from the camera, after two matching reads', async () => {
   await render(<ProductEditor store={store} onDone={done} />);
   await fireEvent.press(screen.getByText('Scan barcode'));

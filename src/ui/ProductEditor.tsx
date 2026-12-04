@@ -1,5 +1,5 @@
 /** The form for adding or changing a product. */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type KeyboardTypeOptions } from 'react-native';
 
 import type { Store } from '../db/store';
@@ -8,6 +8,7 @@ import { isBelowCost, PROFIT_PERCENTS, suggestedPrice } from '../logic/pricing';
 import {
   emptyForm,
   emptySize,
+  oddAmount,
   parseQty,
   pesoText,
   qtyText,
@@ -18,6 +19,7 @@ import {
   type SizeRow,
 } from '../logic/productForm';
 import { BarcodeScanner } from './BarcodeScanner';
+import { confirm } from './confirm';
 
 const LOOSE_SIZES = [
   ['1/4 kilo', '0.25'],
@@ -46,6 +48,15 @@ function formOf(saved: Saved): ProductForm {
       quickButton: unit.quickButton === 1,
     })),
   };
+}
+
+/** Null for numbers too large to calculate with, instead of a crash. */
+function suggestion(paidCentavos: number, forQty: number, baseQty: number, percent: number): number | null {
+  try {
+    return suggestedPrice(paidCentavos, forQty, baseQty, percent);
+  } catch {
+    return null;
+  }
 }
 
 function Field(props: {
@@ -87,6 +98,8 @@ export function ProductEditor({ store, productId, onDone }: Props) {
   const [busy, setBusy] = useState(false);
   /** Which size the camera is reading for. */
   const [scanning, setScanning] = useState<number | null>(null);
+  /** Sizes typed for each way of selling, so switching back loses nothing. */
+  const sizesFor = useRef<Partial<Record<BaseUnit, SizeRow[]>>>({});
 
   const say = (error: unknown) => setMessage(error instanceof Error ? error.message : String(error));
 
@@ -116,10 +129,18 @@ export function ProductEditor({ store, productId, onDone }: Props) {
     typedCost(form) ?? (history ? { paidCentavos: history.unitCentavos, forQty: history.unitQty } : null);
   const costPerUnit = cost ? Math.round((cost.paidCentavos * (loose ? 1000 : 1)) / cost.forQty) : null;
 
+  function switchTo(baseUnit: BaseUnit) {
+    if (baseUnit === form!.baseUnit) return;
+    sizesFor.current[form!.baseUnit] = form!.sizes;
+    change({ baseUnit, sizes: sizesFor.current[baseUnit] ?? emptyForm(baseUnit).sizes });
+  }
+
   async function save() {
     setBusy(true);
     try {
       const product = toProduct(form!);
+      const question = oddAmount(product);
+      if (question && !(await confirm('Check the amount', question, 'Yes, save'))) return setBusy(false);
       if (productId) await store.updateProduct(productId, product);
       else await store.addProduct(product);
       onDone();
@@ -152,7 +173,7 @@ export function ProductEditor({ store, productId, onDone }: Props) {
               key={unit}
               label={unit === 'piece' ? 'Per piece' : 'Loose (by kilo)'}
               chosen={form.baseUnit === unit}
-              onPress={() => unit !== form.baseUnit && change({ baseUnit: unit, sizes: emptyForm(unit).sizes })}
+              onPress={() => switchTo(unit)}
             />
           ))}
         </View>
@@ -191,7 +212,8 @@ export function ProductEditor({ store, productId, onDone }: Props) {
             {cost && baseQty && (
               <View style={styles.row}>
                 {PROFIT_PERCENTS.map((percent) => {
-                  const suggested = suggestedPrice(cost.paidCentavos, cost.forQty, baseQty, percent);
+                  const suggested = suggestion(cost.paidCentavos, cost.forQty, baseQty, percent);
+                  if (suggested === null) return null;
                   return (
                     <Choice
                       key={percent}

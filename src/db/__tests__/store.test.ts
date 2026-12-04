@@ -84,6 +84,21 @@ describe('database', () => {
     await expect(addNoodles()).rejects.toThrow('already used by Noodles');
   });
 
+  test('a size left out of an update is removed with its barcode', async () => {
+    const productId = await addNoodles();
+    const box = { label: 'box', baseQty: 12, priceCentavos: 17000 };
+    await store.updateProduct(productId, { name: 'Noodles', category: 'x', baseUnit: 'piece', lowStockQty: 0, units: [box] });
+    expect((await store.getProduct(productId)).units.map((u) => u.label)).toEqual(['box']);
+    expect(await store.findByBarcode('036000291452')).toBeUndefined();
+  });
+
+  test('a backup with a removed product restores, and the reused barcode finds the new one', async () => {
+    await store.removeProduct(await addNoodles());
+    const live = await addNoodles();
+    await store.restore(await store.exportData(false));
+    expect(await store.findByBarcode('036000291452')).toMatchObject({ productId: live });
+  });
+
   test('a removed product is hidden and frees its barcode', async () => {
     const productId = await addNoodles();
     await store.removeProduct(productId);
