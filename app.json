@@ -26,7 +26,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Kailangan ang camera para mag-scan ng barcode.",
+          "cameraPermission": "The camera is needed to scan barcodes.",
           "microphonePermission": false,
           "recordAudioAndroid": false
         }

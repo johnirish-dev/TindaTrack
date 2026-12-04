@@ -41,7 +41,7 @@ export function splitPayment(entries: UtangEntry[], amountCentavos: number) {
 
 export function assertCanWithdraw(entries: UtangEntry[], amountCentavos: number): void {
   assertAmount(amountCentavos);
-  if (amountCentavos > heldFor(entries)) throw new Error('Mas malaki sa iniwan na pera');
+  if (amountCentavos > heldFor(entries)) throw new Error('More than the money left');
 }
 
 /**
@@ -50,8 +50,8 @@ export function assertCanWithdraw(entries: UtangEntry[], amountCentavos: number)
  */
 export function assertCanUndo(entries: UtangEntry[], targetId: string): void {
   const rest = activeEntries(entries).filter((entry) => entry.id !== targetId);
-  if (heldFor(rest) < 0) throw new Error('Nakuha na ang pera: i-undo muna ang pagkuha');
-  if (owedBy(rest) < 0) throw new Error('Bayad na ito: i-undo muna ang bayad');
+  if (heldFor(rest) < 0) throw new Error('The money was already taken: undo that first');
+  if (owedBy(rest) < 0) throw new Error('This is already paid: undo the payment first');
 }
 
 /** When the oldest still-unpaid utang was made. Payments cover oldest first. */

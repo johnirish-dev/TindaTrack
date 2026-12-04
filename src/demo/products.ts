@@ -68,8 +68,8 @@ const size = (label: string, baseQty: number, priceCentavos: number) => ({ label
 
 export const DEMO_PRODUCTS: DemoProduct[] = [
   loose('Bigas', [size('1/4 kilo', 250, 1500), size('1/2 kilo', 500, 2800), size('1 kilo', 1000, 5500)], 'sako 25 kilo', 25000, 120000, 12),
-  loose('Asukal', [size('1/4 kilo', 250, 2500)], '5 kilo', 5000, 40000, 5),
-  loose('Mantika', [size('5 pesos', 30, 500), size('10 pesos', 50, 1000), size('1/4 kilo', 240, 3500)], '5 kilo', 5000, 52500, 9),
+  loose('Asukal', [size('1/4 kilo', 250, 2500), size('1 kilo', 1000, 9500)], '5 kilo', 5000, 40000, 5),
+  loose('Mantika', [size('5 pesos', 30, 500), size('10 pesos', 50, 1000), size('1/4 kilo', 240, 3500), size('1 kilo', 1000, 13500)], '5 kilo', 5000, 52500, 9),
   piece('Itlog', 'Pagkain', 900, 'tray 30', 30, 22500, 14, { quick: true }),
   piece('Yelo', 'Inumin', 500, '20 piraso', 20, 6000, 8, { quick: true }),
   piece('Pandesal', 'Pagkain', 300, '50 piraso', 50, 10000, 10, { quick: true }),

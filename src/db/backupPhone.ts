@@ -38,7 +38,7 @@ export async function shareBackup(store: Store, demo: boolean): Promise<void> {
   const { now, data, name } = await prepare(store, demo);
   const file = new File(Paths.cache, name);
   await save(file, data);
-  await shareAsync(file.uri, { mimeType: 'application/json', dialogTitle: 'I-save ang backup' });
+  await shareAsync(file.uri, { mimeType: 'application/json', dialogTitle: 'Save the backup' });
   // Recorded only after it worked: a failed attempt is not a backup.
   await store.setSetting(LAST_BACKUP, String(now));
 }

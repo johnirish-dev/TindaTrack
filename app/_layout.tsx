@@ -8,6 +8,7 @@ export default function RootLayout() {
     <StoreProvider>
       <Stack>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="product" />
         <Stack.Screen name="demo" options={{ title: 'Demo data' }} />
         <Stack.Screen name="scan-test" options={{ title: 'Scan test' }} />
       </Stack>

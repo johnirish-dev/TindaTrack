@@ -14,6 +14,8 @@ import type { Db, Sql, Value } from './types';
 export type Options = { newId: () => string; now: () => number };
 
 export type NewUnit = {
+  /** Set when changing a size that is already saved. */
+  id?: string;
   label: string;
   baseQty: number;
   priceCentavos?: number;
@@ -133,6 +135,44 @@ export async function openStore(db: Db, { newId, now }: Options) {
   const addEntry = (tx: Sql, sukiId: string, type: UtangType, amountCentavos: number, extra: Row = {}) =>
     insert(tx, 'utang_entries', { at: now(), ...extra, sukiId, type, amountCentavos });
 
+  /** A friendly message instead of the database's "UNIQUE constraint failed". */
+  async function assertBarcodesFree(tx: Sql, units: NewUnit[], productId = '') {
+    for (const code of units.flatMap((unit) => unit.barcodes ?? [])) {
+      const [other] = await tx.all<{ name: string }>(
+        `SELECT p.name FROM product_barcodes b JOIN products p ON p.id = b.productId
+         WHERE b.storeId = ? AND b.barcode = ? AND b.deletedAt IS NULL AND b.productId <> ?`,
+        [storeId, normalizeBarcode(code), productId],
+      );
+      if (other) throw new Error(`This barcode is already used by ${other.name}`);
+    }
+  }
+
+  /** Adds the size, or changes it when it has an id. Barcodes become exactly those given. */
+  async function saveUnit(tx: Sql, productId: string, { id, barcodes = [], ...unit }: NewUnit) {
+    const full = { isSale: true, isPurchase: false, quickButton: false, ...unit };
+    let unitId = id;
+    if (unitId) {
+      await tx.run(
+        `UPDATE product_units SET label = ?, baseQty = ?, priceCentavos = ?, isSale = ?, isPurchase = ?,
+           quickButton = ?, updatedAt = ? WHERE id = ? AND productId = ?`,
+        [full.label, full.baseQty, full.priceCentavos ?? null, Number(full.isSale), Number(full.isPurchase),
+          Number(full.quickButton), now(), unitId, productId],
+      );
+    } else {
+      unitId = await insert(tx, 'product_units', { ...full, productId });
+    }
+    for (const barcode of barcodes) {
+      await insert(tx, 'product_barcodes', { productId, unitId, barcode: normalizeBarcode(barcode) });
+    }
+  }
+
+  const removeBarcodes = (tx: Sql, productId: string) =>
+    tx.run('UPDATE product_barcodes SET deletedAt = ?, updatedAt = ? WHERE productId = ? AND deletedAt IS NULL', [
+      now(),
+      now(),
+      productId,
+    ]);
+
   return {
     getSetting: (key: string) => setting(db, key),
 
@@ -161,7 +201,7 @@ export async function openStore(db: Db, { newId, now }: Options) {
           await tx.run(`DELETE FROM ${name}`);
           for (const row of backup.tables[name]) {
             const used = Object.keys(row);
-            if (used.some((column) => !columns.includes(column))) throw new Error('Sira ang backup file');
+            if (used.some((column) => !columns.includes(column))) throw new Error('The backup file is damaged');
             await tx.run(
               `INSERT INTO ${name} (${used.join(', ')}) VALUES (${used.map(() => '?').join(', ')})`,
               used.map((column) => row[column]),
@@ -180,19 +220,9 @@ export async function openStore(db: Db, { newId, now }: Options) {
     addProduct(product: NewProduct): Promise<string> {
       return write(async (tx) => {
         const { units, opening, ...fields } = product;
+        await assertBarcodesFree(tx, units);
         const productId = await insert(tx, 'products', fields);
-        for (const { barcodes = [], ...unit } of units) {
-          const unitId = await insert(tx, 'product_units', {
-            isSale: true,
-            isPurchase: false,
-            quickButton: false,
-            ...unit,
-            productId,
-          });
-          for (const barcode of barcodes) {
-            await insert(tx, 'product_barcodes', { productId, unitId, barcode: normalizeBarcode(barcode) });
-          }
-        }
+        for (const unit of units) await saveUnit(tx, productId, { ...unit, id: undefined });
         if (opening) {
           assertWhole(opening.qty, 'qty');
           await insert(tx, 'stock_movements', {
@@ -202,10 +232,79 @@ export async function openStore(db: Db, { newId, now }: Options) {
             countedQty: opening.qty,
             paidCentavos: opening.paidCentavos,
             at: opening.at ?? now(),
-            reason: 'Panimulang stock',
+            reason: 'Starting stock',
           });
         }
         return productId;
+      });
+    },
+
+    /** One product with its sizes, barcodes and what the stock cost. */
+    async getProduct(productId: string) {
+      const [product] = await db.all<{ name: string; category: string; baseUnit: 'piece' | 'gram'; lowStockQty: number }>(
+        'SELECT name, category, baseUnit, lowStockQty FROM products WHERE id = ? AND deletedAt IS NULL',
+        [productId],
+      );
+      if (!product) throw new Error('This product no longer exists');
+      const units = await db.all<{
+        id: string;
+        label: string;
+        baseQty: number;
+        priceCentavos: number | null;
+        isSale: number;
+        isPurchase: number;
+        quickButton: number;
+      }>('SELECT * FROM product_units WHERE productId = ? AND deletedAt IS NULL ORDER BY seq', [productId]);
+      const codes = await db.all<{ unitId: string; barcode: string }>(
+        'SELECT unitId, barcode FROM product_barcodes WHERE productId = ? AND deletedAt IS NULL ORDER BY seq',
+        [productId],
+      );
+      const history = await movementsOf(db, productId);
+      return {
+        ...product,
+        units: units.map((unit) => ({
+          ...unit,
+          barcodes: codes.filter((code) => code.unitId === unit.id).map((code) => code.barcode),
+        })),
+        inventory: inventoryOf(history),
+        hasHistory: history.length > 0,
+      };
+    },
+
+    /** Changes the details and sizes. Stock changes only through its own entries. */
+    updateProduct(productId: string, product: NewProduct): Promise<void> {
+      return write(async (tx) => {
+        const { name, category, baseUnit, lowStockQty, units } = product;
+        const [before] = await tx.all<{ baseUnit: string }>('SELECT baseUnit FROM products WHERE id = ?', [productId]);
+        if (!before) throw new Error('This product no longer exists');
+        // Pieces and grams must never be added into one stock total.
+        if (before.baseUnit !== baseUnit && (await movementsOf(tx, productId)).length > 0) {
+          throw new Error('Piece/kilo cannot be changed once the product has stock history');
+        }
+        await assertBarcodesFree(tx, units, productId);
+        const time = now();
+        await tx.run(
+          'UPDATE products SET name = ?, category = ?, baseUnit = ?, lowStockQty = ?, updatedAt = ? WHERE id = ?',
+          [name, category, baseUnit, lowStockQty, time, productId],
+        );
+        await removeBarcodes(tx, productId);
+        const kept = units.map((unit) => unit.id);
+        const saved = await tx.all<{ id: string }>(
+          'SELECT id FROM product_units WHERE productId = ? AND deletedAt IS NULL',
+          [productId],
+        );
+        for (const { id } of saved.filter((unit) => !kept.includes(unit.id))) {
+          await tx.run('UPDATE product_units SET deletedAt = ?, updatedAt = ? WHERE id = ?', [time, time, id]);
+        }
+        for (const unit of units) await saveUnit(tx, productId, unit);
+      });
+    },
+
+    /** Hides the product and frees its barcodes. Past sales stay. */
+    removeProduct(productId: string): Promise<void> {
+      return write(async (tx) => {
+        await removeBarcodes(tx, productId);
+        await tx.run('UPDATE products SET deletedAt = ?, updatedAt = ? WHERE id = ?', [now(), now(), productId]);
       });
     },
 
@@ -289,8 +388,8 @@ export async function openStore(db: Db, { newId, now }: Options) {
     /** Selling is never blocked, even when stock shows zero. */
     recordSale({ payment, sukiId, userName, lines, at = now() }: NewSale): Promise<string> {
       return write(async (tx) => {
-        if (lines.length === 0) throw new Error('Walang item');
-        if (payment === 'utang' && !sukiId) throw new Error('Pumili ng suki');
+        if (lines.length === 0) throw new Error('No items');
+        if (payment === 'utang' && !sukiId) throw new Error('Choose a customer');
         const totalCentavos = lines.reduce((sum, line) => sum + line.totalCentavos, 0);
         const saleId = await insert(tx, 'sales', { at, payment, sukiId, totalCentavos, userName });
         for (const line of lines) {
@@ -357,7 +456,7 @@ export async function openStore(db: Db, { newId, now }: Options) {
     },
 
     addSuki(name: string): Promise<string> {
-      if (!name.trim()) throw new Error('Kailangan ng pangalan');
+      if (!name.trim()) throw new Error('A name is needed');
       return write((tx) => insert(tx, 'suki', { name: name.trim() }));
     },
 
@@ -389,9 +488,9 @@ export async function openStore(db: Db, { newId, now }: Options) {
       return write(async (tx) => {
         const entries = await utangOf(tx, sukiId);
         assertCanWithdraw(entries, amountCentavos);
-        if (splitPayment(entries, amountCentavos).depositCentavos > 0) throw new Error('Mas malaki sa utang');
-        await addEntry(tx, sukiId, 'withdrawal', amountCentavos, { note: 'Pambayad ng utang' });
-        await addEntry(tx, sukiId, 'payment', amountCentavos, { note: 'Mula sa iniwan na pera' });
+        if (splitPayment(entries, amountCentavos).depositCentavos > 0) throw new Error('More than the debt');
+        await addEntry(tx, sukiId, 'withdrawal', amountCentavos, { note: 'Used to pay debt' });
+        await addEntry(tx, sukiId, 'payment', amountCentavos, { note: 'From left money' });
       });
     },
 
@@ -403,7 +502,7 @@ export async function openStore(db: Db, { newId, now }: Options) {
           [entryId],
         );
         if (!row) throw new Error('That entry does not exist');
-        if (row.saleId) throw new Error('I-undo ang benta mismo');
+        if (row.saleId) throw new Error('Undo the sale itself');
         const entries = await utangOf(tx, row.sukiId);
         assertCanUndo(entries, entryId);
         await insert(tx, 'utang_entries', reversalOf(entries, entryId, '', now(), reason));

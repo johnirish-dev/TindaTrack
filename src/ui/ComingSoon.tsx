@@ -5,7 +5,7 @@ import { Screen } from './Screen';
 export function ComingSoon({ title, step }: { title: string; step: number }) {
   return (
     <Screen title={title}>
-      <Text style={styles.text}>Gagawin pa ito sa step {step}.</Text>
+      <Text style={styles.text}>Coming in step {step}.</Text>
     </Screen>
   );
 }

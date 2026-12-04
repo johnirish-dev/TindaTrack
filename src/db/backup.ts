@@ -17,7 +17,7 @@ export type Backup = {
   tables: Record<string, Record<string, Value>[]>;
 };
 
-const DAMAGED = 'Sira o hindi kumpleto ang backup file';
+const DAMAGED = 'The backup file is damaged or incomplete';
 
 /** Checks that a chosen file really is a backup this app can read. */
 export function parseBackup(text: string): Backup {
@@ -27,9 +27,9 @@ export function parseBackup(text: string): Backup {
   } catch {
     throw new Error(DAMAGED);
   }
-  if (data?.app !== 'tindatrack') throw new Error('Hindi ito backup ng TindaTrack');
+  if (data?.app !== 'tindatrack') throw new Error('This is not a TindaTrack backup');
   if (data.format !== BACKUP_FORMAT || data.schemaVersion > SCHEMA_VERSION) {
-    throw new Error('Galing sa mas bagong TindaTrack. I-update muna ang app.');
+    throw new Error('This is from a newer TindaTrack. Update the app first.');
   }
   const complete = TABLE_NAMES.every(
     (name) => Array.isArray(data.tables?.[name]) && data.tables[name].every((row) => row && typeof row === 'object'),

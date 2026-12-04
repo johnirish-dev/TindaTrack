@@ -60,16 +60,16 @@ export default function ScanTest() {
         />
       ) : (
         <Pressable style={styles.button} onPress={requestPermission}>
-          <Text style={styles.buttonText}>Payagan ang camera</Text>
+          <Text style={styles.buttonText}>Allow camera</Text>
         </Pressable>
       )}
 
       <View style={styles.row}>
         <Pressable style={[styles.button, styles.grow]} onPress={() => setTorch((on) => !on)}>
-          <Text style={styles.buttonText}>{torch ? 'Patayin ang ilaw' : 'Ilaw'}</Text>
+          <Text style={styles.buttonText}>{torch ? 'Light off' : 'Light on'}</Text>
         </Pressable>
         <Pressable style={[styles.button, styles.grow]} onPress={clear}>
-          <Text style={styles.buttonText}>Burahin</Text>
+          <Text style={styles.buttonText}>Clear</Text>
         </Pressable>
       </View>
 
@@ -79,11 +79,11 @@ export default function ScanTest() {
         onChangeText={setTyped}
         onSubmitEditing={submitTyped}
         submitBehavior="submit"
-        placeholder="Pindutin dito para sa external scanner"
+        placeholder="Tap here for an external scanner"
         autoCorrect={false}
       />
 
-      <Text style={styles.count}>Mga item: {items.length}</Text>
+      <Text style={styles.count}>Items: {items.length}</Text>
     </View>
   );
 

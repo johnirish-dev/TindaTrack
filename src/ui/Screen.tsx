@@ -10,7 +10,7 @@ export function Screen({ title, children }: { title: string; children: ReactNode
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'left', 'right']}>
       <Text style={styles.title}>{title}</Text>
-      {isDemo && <Text style={styles.banner}>DEMO: gawa-gawang data</Text>}
+      {isDemo && <Text style={styles.banner}>DEMO: made-up data</Text>}
       <View style={styles.body}>{children}</View>
     </SafeAreaView>
   );

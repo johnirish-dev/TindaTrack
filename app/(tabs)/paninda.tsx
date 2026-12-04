@@ -1,6 +1,6 @@
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { FlatList, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import type { Store } from '../../src/db/store';
 import { useStore } from '../../src/db/StoreProvider';
@@ -12,6 +12,7 @@ type Product = Awaited<ReturnType<Store['listProducts']>>[number];
 
 export default function Paninda() {
   const { store, revision } = useStore();
+  const router = useRouter();
   const [products, setProducts] = useState<Product[]>();
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
@@ -38,33 +39,36 @@ export default function Paninda() {
         style={styles.search}
         value={search}
         onChangeText={setSearch}
-        placeholder="Hanapin"
+        placeholder="Search"
         placeholderTextColor="#555"
         autoCorrect={false}
       />
+      <Pressable accessibilityRole="button" style={styles.add} onPress={() => router.push('/product')}>
+        <Text style={styles.addText}>+ Add product</Text>
+      </Pressable>
       <FlatList
         data={shown}
         keyExtractor={(item) => item.id}
         keyboardShouldPersistTaps="handled"
         ListEmptyComponent={
-          <Text style={styles.detail}>{error || (!products ? 'Sandali lang...' : products.length ? 'Walang tugma' : 'Wala pang paninda')}</Text>
+          <Text style={styles.detail}>{error || (!products ? 'Please wait...' : products.length ? 'No match' : 'No products yet')}</Text>
         }
         renderItem={({ item }) => (
-          <View style={styles.row}>
+          <Pressable style={styles.row} onPress={() => router.push({ pathname: '/product', params: { id: item.id } })}>
             <View style={styles.left}>
               <Text style={styles.name}>{item.name}</Text>
               <Text style={styles.detail}>{item.category}</Text>
             </View>
             <View style={styles.right}>
               <Text style={styles.name}>
-                {item.priceCentavos == null ? 'Walang presyo' : formatPeso(item.priceCentavos)}
+                {item.priceCentavos == null ? 'No price' : formatPeso(item.priceCentavos)}
               </Text>
-              {item.baseUnit === 'gram' && !!item.unitLabel && <Text style={styles.detail}>bawat {item.unitLabel}</Text>}
+              {item.baseUnit === 'gram' && !!item.unitLabel && <Text style={styles.detail}>per {item.unitLabel}</Text>}
               <Text style={[styles.detail, item.stock <= 0 && styles.out]}>
-                {item.stock <= 0 ? 'Ubos na' : formatStock(item.stock, item.baseUnit)}
+                {item.stock <= 0 ? 'Out of stock' : formatStock(item.stock, item.baseUnit)}
               </Text>
             </View>
-          </View>
+          </Pressable>
         )}
       />
     </Screen>
@@ -73,6 +77,8 @@ export default function Paninda() {
 
 const styles = StyleSheet.create({
   search: { borderWidth: 2, borderColor: '#000', borderRadius: 8, padding: 12, fontSize: 18, color: '#000' },
+  add: { minHeight: 52, justifyContent: 'center', alignItems: 'center', backgroundColor: '#0b5d1e', borderRadius: 8, marginTop: 8 },
+  addText: { color: '#fff', fontSize: 18, fontWeight: 'bold' },
   row: { flexDirection: 'row', gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderColor: '#bbb' },
   left: { flex: 1 },
   right: { alignItems: 'flex-end' },

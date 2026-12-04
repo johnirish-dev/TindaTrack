@@ -62,7 +62,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   if (!state) {
     return (
       <View style={styles.waiting}>
-        <Text style={styles.text}>{error ? `Hindi mabuksan ang data: ${error}` : 'Binubuksan...'}</Text>
+        <Text style={styles.text}>{error ? `Cannot open the data: ${error}` : 'Opening...'}</Text>
       </View>
     );
   }

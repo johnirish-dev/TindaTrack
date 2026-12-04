@@ -53,7 +53,7 @@ export function saleTotal(lines: Line[]): number {
 }
 
 export function changeFor(totalCentavos: number, cashCentavos: number): number {
-  if (cashCentavos < totalCentavos) throw new Error('Kulang ang bayad');
+  if (cashCentavos < totalCentavos) throw new Error('Not enough cash');
   return cashCentavos - totalCentavos;
 }
 

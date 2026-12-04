@@ -62,6 +62,35 @@ describe('database', () => {
     expect(await store.listProducts()).toMatchObject([{ name: 'Noodles', stock: 10, priceCentavos: 1500, unitLabel: 'piraso' }]);
   });
 
+  test('changing a product keeps its stock and moves its barcode', async () => {
+    const productId = await addNoodles();
+    const before = await store.getProduct(productId);
+    expect(before.units[0].barcodes).toEqual(['0036000291452']);
+    const piece = { id: before.units[0].id, label: 'piraso', baseQty: 1, priceCentavos: 1600 };
+    const box = { label: 'box 12', baseQty: 12, priceCentavos: 18000, barcodes: ['036000291452'] };
+    await store.updateProduct(productId, { name: 'Bago', category: 'Pagkain', baseUnit: 'piece', lowStockQty: 6, units: [piece, box] });
+    const after = await store.getProduct(productId);
+    expect(after.units.map((u) => [u.label, u.priceCentavos, u.barcodes.length])).toEqual([['piraso', 1600, 0], ['box 12', 18000, 1]]);
+    expect(await stockOf(productId)).toBe(10);
+    expect(after.inventory).toMatchObject({ unitCentavos: 12500, unitQty: 10 });
+  });
+
+  test('refuses to mix pieces and grams, or to reuse a barcode', async () => {
+    const productId = await addNoodles();
+    const units = [{ label: '1 kilo', baseQty: 1000, priceCentavos: 5000 }];
+    await expect(
+      store.updateProduct(productId, { name: 'Noodles', category: 'x', baseUnit: 'gram', lowStockQty: 0, units }),
+    ).rejects.toThrow('Piece/kilo');
+    await expect(addNoodles()).rejects.toThrow('already used by Noodles');
+  });
+
+  test('a removed product is hidden and frees its barcode', async () => {
+    const productId = await addNoodles();
+    await store.removeProduct(productId);
+    expect(await store.listProducts()).toEqual([]);
+    await expect(addNoodles()).resolves.toBeTruthy();
+  });
+
   test('a sale saves its cost and takes stock', async () => {
     const productId = await addNoodles();
     await store.recordSale({ payment: 'cash', userName: 'Ako', lines: [line(productId, 2), line(productId, 1)] });

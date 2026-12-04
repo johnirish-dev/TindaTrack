@@ -1,0 +1,137 @@
+/**
+ * Turns what a person typed into a product that can be saved. Loose goods are
+ * typed in kilos and kept in grams, so nobody has to think in grams.
+ */
+import type { NewProduct } from '../db/store';
+import { normalizeBarcode } from './barcode';
+import { divideRounded, parsePeso } from './money';
+
+export type BaseUnit = 'piece' | 'gram';
+
+export type SizeRow = {
+  /** Only for sizes that are already saved. */
+  id?: string;
+  label: string;
+  /** Pieces, or kilos for loose goods. */
+  qty: string;
+  price: string;
+  barcode: string;
+  otherBarcodes?: string[];
+  isPurchase?: boolean;
+  quickButton?: boolean;
+};
+
+export type ProductForm = {
+  name: string;
+  category: string;
+  baseUnit: BaseUnit;
+  /** "I paid this much for this many (or this many kilos)". */
+  paid: string;
+  paidFor: string;
+  /** Stock already on the shelf; new products only. */
+  stock: string;
+  lowStock: string;
+  sizes: SizeRow[];
+};
+
+export const emptySize = (label = '', qty = ''): SizeRow => ({ label, qty, price: '', barcode: '' });
+
+export const emptyForm = (baseUnit: BaseUnit = 'piece'): ProductForm => ({
+  name: '',
+  category: '',
+  baseUnit,
+  paid: '',
+  paidFor: '',
+  stock: '',
+  lowStock: '',
+  sizes: [baseUnit === 'piece' ? emptySize('piece', '1') : emptySize('1 kilo', '1')],
+});
+
+/** "24" pieces, or "0.25" or "1/4" kilo as grams. Null if unclear. */
+export function parseQty(text: string, baseUnit: BaseUnit): number | null {
+  const typed = text.trim();
+  if (baseUnit === 'piece') return /^\d{1,7}$/.test(typed) ? Number(typed) : null;
+  const fraction = /^(\d)\/(\d)$/.exec(typed);
+  if (fraction) return Number(fraction[2]) ? Math.round((Number(fraction[1]) * 1000) / Number(fraction[2])) : null;
+  return /^(\d{1,4}(\.\d{0,3})?|\.\d{1,3})$/.test(typed) ? Math.round(Number(typed) * 1000) : null;
+}
+
+export const qtyText = (qty: number, baseUnit: BaseUnit) => String(baseUnit === 'piece' ? qty : qty / 1000);
+
+export const pesoText = (centavos: number) => (centavos % 100 ? (centavos / 100).toFixed(2) : String(centavos / 100));
+
+/** The cost the form knows: typed by the person, or null. */
+export function typedCost(form: ProductForm): { paidCentavos: number; forQty: number } | null {
+  const paidCentavos = parsePeso(form.paid);
+  const forQty = parseQty(form.paidFor, form.baseUnit);
+  return paidCentavos && forQty ? { paidCentavos, forQty } : null;
+}
+
+/** Throws a short message for the first thing that is missing or unclear. */
+export function toProduct(form: ProductForm): NewProduct {
+  const name = form.name.trim();
+  if (!name) throw new Error('Enter a name');
+  if (form.paid.trim() || form.paidFor.trim()) {
+    if (!typedCost(form)) throw new Error('Fill in both the amount paid and how many, or clear both');
+  }
+
+  const labels = new Set<string>();
+  const barcodes = new Set<string>();
+  const units = form.sizes.map((size) => {
+    const label = size.label.trim();
+    if (!label) throw new Error('A size has no name');
+    if (labels.has(label.toLowerCase())) throw new Error(`The size "${label}" is listed twice`);
+    labels.add(label.toLowerCase());
+
+    const baseQty = parseQty(size.qty, form.baseUnit);
+    if (!baseQty) throw new Error(`Enter the amount for "${label}"`);
+
+    const priceCentavos = size.price.trim() ? parsePeso(size.price) : undefined;
+    if (priceCentavos === null || priceCentavos === 0) throw new Error(`The price of "${label}" is not valid`);
+
+    const codes = [size.barcode.trim(), ...(size.otherBarcodes ?? [])].filter(Boolean);
+    // The same barcode can be written with or without a leading zero.
+    for (const code of codes.map(normalizeBarcode)) {
+      if (barcodes.has(code)) throw new Error('The same barcode is on two sizes');
+      barcodes.add(code);
+    }
+
+    const sold = priceCentavos !== undefined;
+    return {
+      id: size.id,
+      label,
+      baseQty,
+      priceCentavos,
+      // A size with no price is only for buying, such as a sack.
+      isSale: sold,
+      isPurchase: size.isPurchase ?? (!sold || (form.baseUnit === 'piece' && baseQty > 1)),
+      quickButton: size.quickButton ?? form.baseUnit === 'gram',
+      barcodes: codes,
+    };
+  });
+  if (!units.some((unit) => unit.isSale)) throw new Error('Enter at least one price');
+  // Custom amounts are worked out from the price of one kilo.
+  if (form.baseUnit === 'gram' && !units.some((unit) => unit.isSale && unit.baseQty === 1000)) {
+    throw new Error('Enter the price for 1 kilo');
+  }
+
+  const amount = (text: string, what: string) => {
+    if (!text.trim()) return undefined;
+    const qty = parseQty(text, form.baseUnit);
+    if (qty === null) throw new Error(`${what} is not valid`);
+    return qty;
+  };
+  const stock = amount(form.stock, 'Stock now');
+  const cost = typedCost(form);
+
+  return {
+    name,
+    category: form.category.trim() || 'Other',
+    baseUnit: form.baseUnit,
+    lowStockQty: amount(form.lowStock, 'Low stock amount') ?? 0,
+    units,
+    opening: stock
+      ? { qty: stock, paidCentavos: cost ? divideRounded(cost.paidCentavos * stock, cost.forQty) : undefined }
+      : undefined,
+  };
+}

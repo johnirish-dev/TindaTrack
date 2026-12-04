@@ -16,7 +16,7 @@ function confirm(title: string, message: string, yes: string): Promise<boolean> 
       title,
       message,
       [
-        { text: 'Huwag', style: 'cancel', onPress: () => resolve(false) },
+        { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
         { text: yes, onPress: () => resolve(true) },
       ],
       { cancelable: true, onDismiss: () => resolve(false) },
@@ -34,17 +34,17 @@ export default function More() {
 
   useFocusEffect(
     useCallback(() => {
-      read().catch((error) => setMessage(`May mali: ${String(error)}`));
+      read().catch((error) => setMessage(`Something went wrong: ${String(error)}`));
     }, [read]),
   );
 
   async function run(work: () => Promise<string>) {
     setBusy(true);
-    setMessage('Sandali lang...');
+    setMessage('Please wait...');
     try {
       setMessage(await work());
     } catch (error) {
-      setMessage(`May mali: ${error instanceof Error ? error.message : String(error)}`);
+      setMessage(`Something went wrong: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
       setBusy(false);
     }
@@ -53,15 +53,15 @@ export default function More() {
   const backup = (toPhone: boolean) =>
     run(async () => {
       const ok = await confirm(
-        'May pangalan ng suki',
-        'Nasa backup file ang mga pangalan at utang. Ipadala lang sa sarili mo o sa pinagkakatiwalaan.',
-        'I-backup',
+        'Contains customer names',
+        'The backup file has customer names and their debts. Send it only to yourself or someone you trust.',
+        'Back up',
       );
       if (!ok) return '';
-      let done = 'Nagawa ang backup. Tiyaking na-save ito sa labas ng phone.';
+      let done = 'Backup made. Check that it was saved somewhere outside this phone.';
       if (toPhone) {
         const name = await saveBackupToPhone(store, isDemo);
-        done = `Na-save sa phone: ${name}. Kung masira o mawala ang phone, mawawala rin ito.`;
+        done = `Saved to this phone: ${name}. If the phone is lost or broken, this file is lost too.`;
       } else {
         await shareBackup(store, isDemo);
       }
@@ -79,22 +79,22 @@ export default function More() {
       const chosen = await pickBackup();
       if (!chosen) return '';
       const ok = await confirm(
-        'Papalitan ang lahat',
-        `Mapapalitan ang lahat ng ${chosen.demo ? 'DEMO' : 'totoong'} data ng backup noong ${manilaDay(chosen.createdAt)} ` +
-          `(${chosen.tables.products.length} produkto, ${chosen.tables.sales.length} benta).`,
-        'I-restore',
+        'Replace everything?',
+        `All ${chosen.demo ? 'DEMO' : 'real'} data will be replaced by the backup from ${manilaDay(chosen.createdAt)} ` +
+          `(${chosen.tables.products.length} products, ${chosen.tables.sales.length} sales).`,
+        'Restore',
       );
       if (!ok) return '';
       const started = Date.now();
       await replaceWith(chosen);
-      return `Na-restore ang ${chosen.demo ? 'DEMO' : 'totoong'} data (${Date.now() - started} ms).`;
+      return `Restored the ${chosen.demo ? 'DEMO' : 'real'} data (${Date.now() - started} ms).`;
     });
 
   const undo = () =>
     run(async () => {
-      if (!(await confirm('Ibalik ang dati?', 'Babalik ang data bago ang huling restore.', 'Ibalik'))) return '';
+      if (!(await confirm('Undo the restore?', 'This brings back the data from before the last restore.', 'Undo'))) return '';
       await replaceWith(await readSafetyCopy(isDemo));
-      return 'Naibalik na.';
+      return 'The earlier data is back.';
     });
 
   const button = (label: string, onPress: () => void) => (
@@ -108,12 +108,12 @@ export default function More() {
       <ScrollView contentContainerStyle={styles.content}>
         {info && (
           <>
-            <Text style={styles.text}>Produkto: {info.products}</Text>
-            <Text style={styles.text}>Huling backup: {info.lastBackupAt ? manilaDay(info.lastBackupAt) : 'wala pa'}</Text>
-            {button('I-save sa phone', () => backup(true))}
-            {button('I-share ang backup (Drive, Messenger)', () => backup(false))}
-            {button('I-restore mula sa file', restore)}
-            {info.canUndoRestore && button('Ibalik ang dati (bago ang restore)', undo)}
+            <Text style={styles.text}>Products: {info.products}</Text>
+            <Text style={styles.text}>Last backup: {info.lastBackupAt ? manilaDay(info.lastBackupAt) : 'never'}</Text>
+            {button('Save backup to phone', () => backup(true))}
+            {button('Share backup (Drive, Messenger)', () => backup(false))}
+            {button('Restore from a file', restore)}
+            {info.canUndoRestore && button('Undo last restore', undo)}
           </>
         )}
         <Text style={styles.text}>{message}</Text>

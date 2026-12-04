@@ -79,9 +79,9 @@ describe('backup and restore', () => {
 
   test('rejects files that are not complete backups', async () => {
     const text = await asText(store);
-    expect(() => parseBackup(text.slice(0, -20))).toThrow('Sira');
-    expect(() => parseBackup('{"app":"iba"}')).toThrow('Hindi');
-    expect(() => parseBackup(text.replace('"schemaVersion":1', '"schemaVersion":99'))).toThrow('bagong');
-    expect(() => parseBackup(text.replace('"sales":', '"nawala":'))).toThrow('Sira');
+    expect(() => parseBackup(text.slice(0, -20))).toThrow('damaged');
+    expect(() => parseBackup('{"app":"iba"}')).toThrow('not a TindaTrack');
+    expect(() => parseBackup(text.replace('"schemaVersion":1', '"schemaVersion":99'))).toThrow('newer');
+    expect(() => parseBackup(text.replace('"sales":', '"nawala":'))).toThrow('damaged');
   });
 });

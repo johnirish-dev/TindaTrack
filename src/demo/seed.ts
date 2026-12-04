@@ -77,7 +77,10 @@ export async function seedDemo(db: Db, newId: () => string, now: number): Promis
       // One line for each thing a customer buys.
       const wanted: NewSale['lines'] = [];
       for (const item of items) {
-        const sizes = item.demo.product.units.filter((unit) => unit.priceCentavos);
+        // Only rice is often bought by the whole kilo; sugar and oil nearly never.
+        const sizes = item.demo.product.units.filter(
+          (unit) => unit.priceCentavos && (unit.baseQty !== 1000 || item.demo.product.name === 'Bigas'),
+        );
         const times = Math.round(item.demo.salesPerDay * (0.5 + random()));
         for (let i = 0; i < times; i++) {
           const unit = sizes[Math.floor(random() * sizes.length)];

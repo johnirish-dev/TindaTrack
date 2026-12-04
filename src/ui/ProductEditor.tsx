@@ -1,0 +1,279 @@
+/** The form for adding or changing a product. */
+import { useEffect, useState } from 'react';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type KeyboardTypeOptions } from 'react-native';
+
+import type { Store } from '../db/store';
+import { formatPeso, parsePeso } from '../logic/money';
+import { isBelowCost, PROFIT_PERCENTS, suggestedPrice } from '../logic/pricing';
+import {
+  emptyForm,
+  emptySize,
+  parseQty,
+  pesoText,
+  qtyText,
+  toProduct,
+  typedCost,
+  type BaseUnit,
+  type ProductForm,
+  type SizeRow,
+} from '../logic/productForm';
+import { BarcodeScanner } from './BarcodeScanner';
+
+const LOOSE_SIZES = [
+  ['1/4 kilo', '0.25'],
+  ['1/2 kilo', '0.5'],
+  ['1 kilo', '1'],
+  ['5 pesos', ''],
+  ['10 pesos', ''],
+];
+
+type Saved = Awaited<ReturnType<Store['getProduct']>>;
+
+function formOf(saved: Saved): ProductForm {
+  return {
+    ...emptyForm(saved.baseUnit),
+    name: saved.name,
+    category: saved.category,
+    lowStock: saved.lowStockQty ? qtyText(saved.lowStockQty, saved.baseUnit) : '',
+    sizes: saved.units.map((unit) => ({
+      id: unit.id,
+      label: unit.label,
+      qty: qtyText(unit.baseQty, saved.baseUnit),
+      price: unit.priceCentavos === null ? '' : pesoText(unit.priceCentavos),
+      barcode: unit.barcodes[0] ?? '',
+      otherBarcodes: unit.barcodes.slice(1),
+      isPurchase: unit.isPurchase === 1,
+      quickButton: unit.quickButton === 1,
+    })),
+  };
+}
+
+function Field(props: {
+  label: string;
+  value: string;
+  onChange: (text: string) => void;
+  keyboard?: KeyboardTypeOptions;
+}) {
+  return (
+    <View style={styles.field}>
+      <Text style={styles.label}>{props.label}</Text>
+      <TextInput
+        accessibilityLabel={props.label}
+        style={styles.input}
+        value={props.value}
+        onChangeText={props.onChange}
+        keyboardType={props.keyboard}
+        autoCorrect={false}
+      />
+    </View>
+  );
+}
+
+function Choice({ label, chosen, onPress }: { label: string; chosen?: boolean; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" style={[styles.choice, chosen && styles.chosen]} onPress={onPress}>
+      <Text style={[styles.choiceText, chosen && styles.chosenText]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+type Props = { store: Store; productId?: string; onDone: () => void };
+
+export function ProductEditor({ store, productId, onDone }: Props) {
+  const [form, setForm] = useState<ProductForm | null>(productId ? null : emptyForm());
+  const [saved, setSaved] = useState<Saved>();
+  const [categories, setCategories] = useState<string[]>([]);
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  /** Which size the camera is reading for. */
+  const [scanning, setScanning] = useState<number | null>(null);
+
+  const say = (error: unknown) => setMessage(error instanceof Error ? error.message : String(error));
+
+  useEffect(() => {
+    store.listProducts().then((all) => setCategories([...new Set(all.map((p) => p.category))].sort()), say);
+    if (!productId) return;
+    store.getProduct(productId).then((found) => {
+      setSaved(found);
+      setForm(formOf(found));
+    }, say);
+  }, [store, productId]);
+
+  if (!form) return <Text style={styles.message}>{message || 'Please wait...'}</Text>;
+
+  const loose = form.baseUnit === 'gram';
+  const change = (part: Partial<ProductForm>) => {
+    setForm({ ...form, ...part });
+    setMessage('');
+  };
+  const changeSize = (index: number, part: Partial<SizeRow>) =>
+    change({ sizes: form.sizes.map((size, i) => (i === index ? { ...size, ...part } : size)) });
+  const addSize = (label: string, qty: string) => change({ sizes: [...form.sizes, emptySize(label, qty)] });
+
+  // A cost typed now wins over the one from the stock history.
+  const history = saved?.inventory.costKnown && saved.baseUnit === form.baseUnit ? saved.inventory : null;
+  const cost =
+    typedCost(form) ?? (history ? { paidCentavos: history.unitCentavos, forQty: history.unitQty } : null);
+  const costPerUnit = cost ? Math.round((cost.paidCentavos * (loose ? 1000 : 1)) / cost.forQty) : null;
+
+  async function save() {
+    setBusy(true);
+    try {
+      const product = toProduct(form!);
+      if (productId) await store.updateProduct(productId, product);
+      else await store.addProduct(product);
+      onDone();
+    } catch (error) {
+      say(error);
+      setBusy(false);
+    }
+  }
+
+  const remove = () =>
+    Alert.alert('Remove product?', `${form.name} will be removed from the list. Old sales are kept.`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Remove', style: 'destructive', onPress: () => store.removeProduct(productId!).then(onDone, say) },
+    ]);
+
+  return (
+    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <Field label="Name" value={form.name} onChange={(name) => change({ name })} />
+      <Field label="Category" value={form.category} onChange={(category) => change({ category })} />
+      <View style={styles.row}>
+        {categories.map((category) => (
+          <Choice key={category} label={category} chosen={form.category === category} onPress={() => change({ category })} />
+        ))}
+      </View>
+
+      {!saved?.hasHistory && (
+        <View style={styles.row}>
+          {(['piece', 'gram'] as BaseUnit[]).map((unit) => (
+            <Choice
+              key={unit}
+              label={unit === 'piece' ? 'Per piece' : 'Loose (by kilo)'}
+              chosen={form.baseUnit === unit}
+              onPress={() => unit !== form.baseUnit && change({ baseUnit: unit, sizes: emptyForm(unit).sizes })}
+            />
+          ))}
+        </View>
+      )}
+
+      <Text style={styles.heading}>{productId ? 'Price calculator only (not saved)' : 'Cost (optional)'}</Text>
+      <Field label="Total amount paid" value={form.paid} onChange={(paid) => change({ paid })} keyboard="decimal-pad" />
+      <Field
+        label={loose ? 'For how many kilos' : 'For how many pieces'}
+        value={form.paidFor}
+        onChange={(paidFor) => change({ paidFor })}
+        keyboard="decimal-pad"
+      />
+      {costPerUnit !== null && (
+        <Text style={styles.note}>
+          Cost: {formatPeso(costPerUnit)} per {loose ? 'kilo' : 'piece'}
+        </Text>
+      )}
+
+      <Text style={styles.heading}>Sizes and prices</Text>
+      {loose && <Text style={styles.note}>A price for 1 kilo is required.</Text>}
+      {form.sizes.map((size, index) => {
+        const baseQty = parseQty(size.qty, form.baseUnit);
+        const price = parsePeso(size.price);
+        const below = cost && baseQty && price && isBelowCost(price, cost.paidCentavos, cost.forQty, baseQty);
+        return (
+          <View key={size.id ?? index} style={styles.card}>
+            <Field label="Size name" value={size.label} onChange={(label) => changeSize(index, { label })} />
+            <Field
+              label={loose ? 'Amount (kilo)' : 'Pieces inside'}
+              value={size.qty}
+              onChange={(qty) => changeSize(index, { qty })}
+              keyboard="decimal-pad"
+            />
+            <Field label="Price" value={size.price} onChange={(price) => changeSize(index, { price })} keyboard="decimal-pad" />
+            {cost && baseQty && (
+              <View style={styles.row}>
+                {PROFIT_PERCENTS.map((percent) => {
+                  const suggested = suggestedPrice(cost.paidCentavos, cost.forQty, baseQty, percent);
+                  return (
+                    <Choice
+                      key={percent}
+                      label={`+${percent}% ₱${pesoText(suggested)}`}
+                      chosen={price === suggested}
+                      onPress={() => changeSize(index, { price: pesoText(suggested) })}
+                    />
+                  );
+                })}
+              </View>
+            )}
+            {below && <Text style={styles.warning}>Below cost!</Text>}
+            <Field
+              label="Barcode (optional)"
+              value={size.barcode}
+              onChange={(barcode) => changeSize(index, { barcode })}
+              keyboard="number-pad"
+            />
+            <Choice label="Scan barcode" onPress={() => setScanning(index)} />
+            {form.sizes.length > 1 && (
+              <Choice label="Remove size" onPress={() => change({ sizes: form.sizes.filter((_, i) => i !== index) })} />
+            )}
+          </View>
+        );
+      })}
+      <View style={styles.row}>
+        {loose &&
+          LOOSE_SIZES.filter(([label]) => !form.sizes.some((size) => size.label === label)).map(([label, qty]) => (
+            <Choice key={label} label={`+ ${label}`} onPress={() => addSize(label, qty)} />
+          ))}
+        <Choice label="+ Another size" onPress={() => addSize('', '')} />
+      </View>
+      <Text style={styles.note}>No price = used for buying only (such as a sack or box).</Text>
+
+      {!productId && (
+        <Field
+          label={loose ? 'Stock now (kilo)' : 'Stock now (pieces)'}
+          value={form.stock}
+          onChange={(stock) => change({ stock })}
+          keyboard="decimal-pad"
+        />
+      )}
+      <Field
+        label={loose ? 'Low stock at (kilo)' : 'Low stock at (pieces)'}
+        value={form.lowStock}
+        onChange={(lowStock) => change({ lowStock })}
+        keyboard="decimal-pad"
+      />
+
+      {!!message && <Text style={styles.warning}>{message}</Text>}
+      <Pressable accessibilityRole="button" style={styles.save} disabled={busy} onPress={save}>
+        <Text style={styles.saveText}>Save</Text>
+      </Pressable>
+      {productId && <Choice label="Remove product" onPress={remove} />}
+      {scanning !== null && (
+        <BarcodeScanner
+          onClose={() => setScanning(null)}
+          onScanned={(code) => {
+            changeSize(scanning, { barcode: code });
+            setScanning(null);
+          }}
+        />
+      )}
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: { padding: 16, gap: 10, paddingBottom: 48 },
+  field: { gap: 4 },
+  label: { fontSize: 16, color: '#000' },
+  input: { borderWidth: 2, borderColor: '#000', borderRadius: 8, padding: 10, fontSize: 18, color: '#000' },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  choice: { minHeight: 48, justifyContent: 'center', borderWidth: 2, borderColor: '#0b5d1e', borderRadius: 8, paddingHorizontal: 12 },
+  chosen: { backgroundColor: '#0b5d1e' },
+  choiceText: { fontSize: 16, fontWeight: 'bold', color: '#0b5d1e', textAlign: 'center' },
+  chosenText: { color: '#fff' },
+  heading: { fontSize: 20, fontWeight: 'bold', color: '#000', marginTop: 8 },
+  card: { gap: 8, borderWidth: 1, borderColor: '#888', borderRadius: 8, padding: 10 },
+  note: { fontSize: 16, color: '#333' },
+  warning: { fontSize: 18, fontWeight: 'bold', color: '#b00020' },
+  message: { fontSize: 18, color: '#000', padding: 16 },
+  save: { minHeight: 56, justifyContent: 'center', alignItems: 'center', backgroundColor: '#0b5d1e', borderRadius: 8 },
+  saveText: { color: '#fff', fontSize: 20, fontWeight: 'bold' },
+});
