@@ -7,7 +7,8 @@ import { assertWhole } from '../logic/money';
 import { applyMovement, costOf, inventoryOf, type Inventory, type Movement } from '../logic/stock';
 import { reversalOf } from '../logic/undo';
 import { assertCanUndo, assertCanWithdraw, splitPayment, type UtangEntry, type UtangType } from '../logic/utang';
-import { migrate } from './schema';
+import { BACKUP_FORMAT, type Backup } from './backup';
+import { migrate, SCHEMA_VERSION, TABLE_NAMES } from './schema';
 import type { Db, Sql, Value } from './types';
 
 export type Options = { newId: () => string; now: () => number };
@@ -133,6 +134,46 @@ export async function openStore(db: Db, { newId, now }: Options) {
     insert(tx, 'utang_entries', { at: now(), ...extra, sukiId, type, amountCentavos });
 
   return {
+    getSetting: (key: string) => setting(db, key),
+
+    setSetting(key: string, value: string): Promise<void> {
+      return write(async (tx) => {
+        if ((await setting(tx, key)) === undefined) await insert(tx, 'settings', { key, value });
+        else await tx.run('UPDATE settings SET value = ?, updatedAt = ? WHERE key = ?', [value, now(), key]);
+      });
+    },
+
+    /** Everything, read in one transaction so the parts agree with each other. */
+    exportData(demo: boolean): Promise<Backup> {
+      return write(async (tx) => {
+        const tables: Backup['tables'] = {};
+        for (const name of TABLE_NAMES) tables[name] = await tx.all(`SELECT * FROM ${name} ORDER BY seq, id`);
+        return { app: 'tindatrack', format: BACKUP_FORMAT, schemaVersion: SCHEMA_VERSION, createdAt: now(), demo, tables };
+      });
+    },
+
+    /** Replaces everything with a checked backup (see parseBackup). */
+    async restore(backup: Backup): Promise<void> {
+      await write(async (tx) => {
+        for (const name of TABLE_NAMES) {
+          // Only real column names may reach the SQL.
+          const columns = (await tx.all<{ name: string }>(`PRAGMA table_info(${name})`)).map((c) => c.name);
+          await tx.run(`DELETE FROM ${name}`);
+          for (const row of backup.tables[name]) {
+            const used = Object.keys(row);
+            if (used.some((column) => !columns.includes(column))) throw new Error('Sira ang backup file');
+            await tx.run(
+              `INSERT INTO ${name} (${used.join(', ')}) VALUES (${used.map(() => '?').join(', ')})`,
+              used.map((column) => row[column]),
+            );
+          }
+        }
+      });
+      storeId = (await setting(db, 'storeId'))!;
+      deviceId = (await setting(db, 'deviceId'))!;
+      running.clear();
+    },
+
     movementsOf: (productId: string) => movementsOf(db, productId),
     utangOf: (sukiId: string) => utangOf(db, sukiId),
 

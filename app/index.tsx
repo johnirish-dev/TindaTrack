@@ -54,6 +54,9 @@ export default function ScanTest() {
       <Link href="/demo" style={styles.code}>
         Tingnan ang demo data
       </Link>
+      <Link href="/more" style={styles.code}>
+        More: backup at restore
+      </Link>
 
       {permission?.granted ? (
         <CameraView

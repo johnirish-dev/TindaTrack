@@ -39,6 +39,14 @@ describe('forecast', () => {
     expect(result.daysLeft).toBe(0);
   });
 
+  test('sold out for over 14 days still shows as out, at its old rate', () => {
+    const history = [move(30, 'restock', 20), move(28, 'sale', -10), move(27, 'sale', -10)];
+    const open = new Set(Array.from({ length: 30 }, (_, i) => addDays(TODAY, -(i + 1))));
+    const result = forecast(history, open, NOW);
+    expect(result).toMatchObject({ enoughData: true, daysLeft: 0 });
+    expect(result.avgPerDay).toBeGreaterThan(0);
+  });
+
   test('under 7 days of history is not enough data', () => {
     const history = [move(6, 'restock', 20), move(5, 'sale', -3)];
     expect(forecast(history, openDays(history), NOW)).toMatchObject({ enoughData: false, avgPerDay: null, daysLeft: null });

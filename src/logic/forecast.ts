@@ -34,17 +34,28 @@ export function forecast(movements: Movement[], open: Set<string>, now: number):
   const today = manilaDay(now);
   const firstDay = active.reduce((first, m) => (m.day < first ? m.day : first), today);
 
-  let weighted = 0;
-  let weights = 0;
-  for (let daysAgo = 1; daysAgo <= WINDOW_DAYS; daysAgo++) {
-    const day = addDays(today, -daysAgo);
-    if (day < firstDay || !open.has(day)) continue;
-    const opening = active.reduce((sum, m) => (m.day < day ? sum + m.qty : sum), 0);
-    const sold = active.reduce((sum, m) => (m.day === day && m.type === 'sale' ? sum - m.qty : sum), 0);
-    if (opening <= 0 && sold <= 0) continue;
-    const weight = WINDOW_DAYS + 1 - daysAgo;
-    weighted += weight * sold;
-    weights += weight;
+  // The weighted sums over the 14 days before the given day.
+  function window(before: string) {
+    let weighted = 0;
+    let weights = 0;
+    for (let daysAgo = 1; daysAgo <= WINDOW_DAYS; daysAgo++) {
+      const day = addDays(before, -daysAgo);
+      if (day < firstDay || !open.has(day)) continue;
+      const opening = active.reduce((sum, m) => (m.day < day ? sum + m.qty : sum), 0);
+      const sold = active.reduce((sum, m) => (m.day === day && m.type === 'sale' ? sum - m.qty : sum), 0);
+      if (opening <= 0 && sold <= 0) continue;
+      const weight = WINDOW_DAYS + 1 - daysAgo;
+      weighted += weight * sold;
+      weights += weight;
+    }
+    return { weighted, weights };
+  }
+
+  let { weighted, weights } = window(today);
+  // Sold out for the whole window: keep the rate from when it last sold.
+  if (weights === 0 && stock <= 0) {
+    const lastSold = active.reduce((last, m) => (m.type === 'sale' && m.day > last ? m.day : last), '');
+    if (lastSold) ({ weighted, weights } = window(addDays(lastSold, 1)));
   }
 
   const enoughData = firstDay <= addDays(today, -MIN_HISTORY_DAYS) && weights > 0;
