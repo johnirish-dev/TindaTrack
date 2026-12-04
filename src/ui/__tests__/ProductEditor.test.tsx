@@ -39,10 +39,12 @@ test('adds a product, using a profit button for the price', async () => {
   await type('For how many pieces', '12');
   await fireEvent.press(screen.getByText('+20% ₱15'));
   await type('Stock now (pieces)', '12');
+  await fireEvent.press(screen.getByText('Show as a button on Benta'));
   await fireEvent.press(screen.getByText('Save'));
 
   await waitFor(() => expect(done).toHaveBeenCalled());
   expect(await store.listProducts()).toMatchObject([{ name: 'Noodles', priceCentavos: 1500, stock: 12 }]);
+  expect(await store.listSellUnits()).toMatchObject([{ quickButton: 1 }]);
 });
 
 test('warns below cost, and says what is missing without saving', async () => {

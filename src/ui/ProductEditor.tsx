@@ -209,6 +209,13 @@ export function ProductEditor({ store, productId, onDone }: Props) {
               keyboard="decimal-pad"
             />
             <Field label="Price" value={size.price} onChange={(price) => changeSize(index, { price })} keyboard="decimal-pad" />
+            {!loose && (
+              <Choice
+                label="Show as a button on Benta"
+                chosen={size.quickButton === true}
+                onPress={() => changeSize(index, { quickButton: !size.quickButton })}
+              />
+            )}
             {cost && baseQty && (
               <View style={styles.row}>
                 {PROFIT_PERCENTS.map((percent) => {

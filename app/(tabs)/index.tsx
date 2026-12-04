@@ -1,5 +1,19 @@
-import { ComingSoon } from '../../src/ui/ComingSoon';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
+
+import { useStore } from '../../src/db/StoreProvider';
+import { Screen } from '../../src/ui/Screen';
+import { SellScreen } from '../../src/ui/SellScreen';
 
 export default function Benta() {
-  return <ComingSoon title="Benta" step={5} />;
+  const { store, revision } = useStore();
+  const [focused, setFocused] = useState(0);
+  // Products may have changed on another tab.
+  useFocusEffect(useCallback(() => setFocused((times) => times + 1), []));
+
+  return (
+    <Screen title="Benta">
+      <SellScreen key={revision} store={store} focusKey={focused} />
+    </Screen>
+  );
 }
