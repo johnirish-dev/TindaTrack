@@ -6,6 +6,7 @@ import type { Store } from '../../src/db/store';
 import { useStore } from '../../src/db/StoreProvider';
 import { formatPeso } from '../../src/logic/money';
 import { formatStock } from '../../src/logic/quantity';
+import { ScanToProduct } from '../../src/ui/ScanToProduct';
 import { Screen } from '../../src/ui/Screen';
 
 type Product = Awaited<ReturnType<Store['listProducts']>>[number];
@@ -46,6 +47,11 @@ export default function Paninda() {
       <Pressable accessibilityRole="button" style={styles.add} onPress={() => router.push('/product')}>
         <Text style={styles.addText}>+ Add product</Text>
       </Pressable>
+      <ScanToProduct
+        store={store}
+        onKnown={(id) => router.push({ pathname: '/product', params: { id } })}
+        onUnknown={(barcode) => router.push({ pathname: '/quick-add', params: { barcode } })}
+      />
       <FlatList
         data={shown}
         keyExtractor={(item) => item.id}

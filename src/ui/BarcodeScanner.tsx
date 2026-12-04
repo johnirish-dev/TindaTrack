@@ -2,8 +2,8 @@
 import { useAudioPlayer } from 'expo-audio';
 import { CameraView, useCameraPermissions, type BarcodeType } from 'expo-camera';
 import * as Haptics from 'expo-haptics';
-import { useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { Linking, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { createScanFilter } from '../logic/scanFilter';
@@ -17,8 +17,12 @@ export function BarcodeScanner({ onScanned, onClose }: { onScanned: (code: strin
   const [filter] = useState(createScanFilter);
   const beep = useAudioPlayer(require('../../assets/beep.wav'));
 
+  /** Two barcodes in view must not both be handed back. */
+  const done = useRef(false);
+
   function read(data: string, type: string) {
-    if (!filter.fromCamera(data, type, Date.now())) return;
+    if (done.current || !filter.fromCamera(data, type, Date.now())) return;
+    done.current = true;
     beep.seekTo(0);
     beep.play();
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -44,7 +48,17 @@ export function BarcodeScanner({ onScanned, onClose }: { onScanned: (code: strin
             onBarcodeScanned={({ data, type }) => read(data, type)}
           />
         ) : (
-          <View style={styles.camera}>{button('Allow camera', requestPermission)}</View>
+          <View style={styles.camera}>
+            {permission?.canAskAgain === false ? (
+              // Android stops asking after two refusals; only Settings can undo that.
+              <>
+                <Text style={styles.title}>The camera is turned off for this app.</Text>
+                {button('Open settings', () => Linking.openSettings())}
+              </>
+            ) : (
+              button('Allow camera', requestPermission)
+            )}
+          </View>
         )}
         {button(torch ? 'Light off' : 'Light on', () => setTorch((on) => !on))}
         {button('Close', onClose)}
