@@ -217,14 +217,27 @@ export async function openStore(db: Db, { newId, now }: Options) {
       return row;
     },
 
-    /** Products with the stock on hand. Reversal rows cancel out in the sum. */
+    /**
+     * Products with stock on hand (reversal rows cancel out in the sum) and the
+     * price of the first size that is sold.
+     */
     listProducts() {
-      return db.all<{ id: string; name: string; category: string; baseUnit: string; stock: number }>(
-        `SELECT p.id, p.name, p.category, p.baseUnit, COALESCE(SUM(m.qty), 0) AS stock
-         FROM products p
-         LEFT JOIN stock_movements m ON m.productId = p.id AND m.deletedAt IS NULL
-         WHERE p.deletedAt IS NULL
-         GROUP BY p.id ORDER BY p.name`,
+      const mainUnit = `FROM product_units u WHERE u.productId = p.id AND u.isSale = 1 AND u.deletedAt IS NULL
+        ORDER BY u.seq LIMIT 1`;
+      return db.all<{
+        id: string;
+        name: string;
+        category: string;
+        baseUnit: 'piece' | 'gram';
+        stock: number;
+        priceCentavos: number | null;
+        unitLabel: string | null;
+      }>(
+        `SELECT p.id, p.name, p.category, p.baseUnit,
+           (SELECT COALESCE(SUM(m.qty), 0) FROM stock_movements m WHERE m.productId = p.id AND m.deletedAt IS NULL) AS stock,
+           (SELECT u.priceCentavos ${mainUnit}) AS priceCentavos,
+           (SELECT u.label ${mainUnit}) AS unitLabel
+         FROM products p WHERE p.deletedAt IS NULL ORDER BY p.name`,
       );
     },
 

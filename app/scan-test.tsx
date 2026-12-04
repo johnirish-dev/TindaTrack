@@ -2,7 +2,6 @@
 import { useAudioPlayer } from 'expo-audio';
 import { CameraView, useCameraPermissions, type BarcodeType } from 'expo-camera';
 import * as Haptics from 'expo-haptics';
-import { Link } from 'expo-router';
 import { useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -49,15 +48,6 @@ export default function ScanTest() {
 
   const header = (
     <View style={styles.header}>
-      <Text style={styles.title}>Scan test</Text>
-
-      <Link href="/demo" style={styles.code}>
-        Tingnan ang demo data
-      </Link>
-      <Link href="/more" style={styles.code}>
-        More: backup at restore
-      </Link>
-
       {permission?.granted ? (
         <CameraView
           style={styles.camera}
@@ -98,7 +88,7 @@ export default function ScanTest() {
   );
 
   return (
-    <SafeAreaView style={styles.screen}>
+    <SafeAreaView style={styles.screen} edges={['bottom', 'left', 'right']}>
       <FlatList
         data={items}
         keyExtractor={(item) => item.code}
@@ -136,7 +126,6 @@ export default function ScanTest() {
 const styles = StyleSheet.create({
   screen: { flex: 1, paddingHorizontal: 16, backgroundColor: '#fff' },
   header: { gap: 12, paddingTop: 16 },
-  title: { fontSize: 28, fontWeight: 'bold', color: '#000' },
   camera: { height: 260 },
   row: { flexDirection: 'row', gap: 12 },
   grow: { flex: 1 },

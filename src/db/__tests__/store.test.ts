@@ -57,6 +57,11 @@ describe('database', () => {
     expect(await store.listProducts()).toHaveLength(1);
   });
 
+  test('lists products with stock and the first selling price', async () => {
+    await addNoodles();
+    expect(await store.listProducts()).toMatchObject([{ name: 'Noodles', stock: 10, priceCentavos: 1500, unitLabel: 'piraso' }]);
+  });
+
   test('a sale saves its cost and takes stock', async () => {
     const productId = await addNoodles();
     await store.recordSale({ payment: 'cash', userName: 'Ako', lines: [line(productId, 2), line(productId, 1)] });

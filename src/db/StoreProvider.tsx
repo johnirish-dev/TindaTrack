@@ -1,0 +1,83 @@
+/**
+ * Opens the database once for the whole app. While demo data is loaded the app
+ * works on the demo file; otherwise on the real one.
+ */
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+
+import { openPhoneStore } from './expo';
+
+export const REAL_FILE = 'tindatrack.db';
+export const DEMO_FILE = 'demo.db';
+
+type Opened = Awaited<ReturnType<typeof openPhoneStore>> & { isDemo: boolean };
+
+async function openActive(): Promise<Opened> {
+  const demo = await openPhoneStore(DEMO_FILE);
+  if ((await demo.store.listProducts()).length > 0) return { ...demo, isDemo: true };
+  await demo.close();
+  return { ...(await openPhoneStore(REAL_FILE)), isDemo: false };
+}
+
+type Shared = {
+  store: Opened['store'];
+  isDemo: boolean;
+  /** Goes up when the data is swapped out, so screens know to read again. */
+  revision: number;
+  /** For loading, clearing or restoring: closes, does the work, reopens. */
+  changeData: (work: (current: Opened) => Promise<void>, options?: { keepOpen: boolean }) => Promise<void>;
+};
+
+const StoreContext = createContext<Shared | null>(null);
+
+export function StoreProvider({ children }: { children: ReactNode }) {
+  const [state, setState] = useState<{ opened: Opened; revision: number }>();
+  const [error, setError] = useState('');
+  const current = useRef<Opened | null>(null);
+  const opening = useRef(false);
+
+  async function reopen() {
+    const opened = await openActive();
+    current.current = opened;
+    setState((before) => ({ opened, revision: (before?.revision ?? 0) + 1 }));
+  }
+
+  useEffect(() => {
+    if (opening.current) return;
+    opening.current = true;
+    reopen().catch((problem) => setError(String(problem)));
+  }, []);
+
+  async function changeData(work: (opened: Opened) => Promise<void>, { keepOpen } = { keepOpen: false }) {
+    const opened = current.current!;
+    if (!keepOpen) await opened.close();
+    try {
+      await work(opened);
+    } finally {
+      if (keepOpen) await opened.close();
+      await reopen();
+    }
+  }
+
+  if (!state) {
+    return (
+      <View style={styles.waiting}>
+        <Text style={styles.text}>{error ? `Hindi mabuksan ang data: ${error}` : 'Binubuksan...'}</Text>
+      </View>
+    );
+  }
+
+  const { store, isDemo } = state.opened;
+  return <StoreContext.Provider value={{ store, isDemo, revision: state.revision, changeData }}>{children}</StoreContext.Provider>;
+}
+
+export function useStore(): Shared {
+  const shared = useContext(StoreContext);
+  if (!shared) throw new Error('StoreProvider is missing');
+  return shared;
+}
+
+const styles = StyleSheet.create({
+  waiting: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24, backgroundColor: '#fff' },
+  text: { fontSize: 20, color: '#000', textAlign: 'center' },
+});

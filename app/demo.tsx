@@ -1,27 +1,31 @@
 // Temporary screen for checking the demo data on the phone.
-import { Link } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { clearDemo, loadDemo, readDemo } from '../src/demo/phone';
+import { useStore } from '../src/db/StoreProvider';
+import { clearDemo, loadDemo } from '../src/demo/phone';
+import { summarize } from '../src/demo/summary';
 
-type Summary = Awaited<ReturnType<typeof readDemo>>;
+type Summary = Awaited<ReturnType<typeof summarize>>;
 
 export default function Demo() {
+  const { store, isDemo, revision, changeData } = useStore();
   const [summary, setSummary] = useState<Summary>();
-  const [message, setMessage] = useState('Binubuksan...');
-  const [busy, setBusy] = useState(true);
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
 
-  async function run(work?: () => Promise<void>) {
+  useEffect(() => {
+    setSummary(undefined);
+    if (isDemo) summarize(store, Date.now()).then(setSummary, (error) => setMessage(`May mali: ${String(error)}`));
+  }, [store, isDemo, revision]);
+
+  async function run(work: () => Promise<void>) {
     setBusy(true);
     setMessage('Sandali lang...');
     try {
       const started = Date.now();
-      await work?.();
-      const took = Date.now() - started;
-      setSummary(await readDemo());
-      setMessage(work ? `Tapos na (${took} ms)` : '');
+      await changeData(work);
+      setMessage(`Tapos na (${Date.now() - started} ms)`);
     } catch (error) {
       setMessage(`May mali: ${String(error)}`);
     } finally {
@@ -29,14 +33,10 @@ export default function Demo() {
     }
   }
 
-  useEffect(() => {
-    run();
-  }, []);
-
-  const loaded = (summary?.products ?? 0) > 0;
+  const loaded = isDemo;
 
   return (
-    <SafeAreaView style={styles.screen}>
+    <View style={styles.screen}>
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.banner}>DEMO: gawa-gawang data</Text>
 
@@ -63,12 +63,8 @@ export default function Demo() {
             <Text style={styles.text}>{summary.notEnoughData.join(', ') || 'wala'}</Text>
           </>
         )}
-
-        <Link href="/" style={styles.link}>
-          Bumalik sa scan test
-        </Link>
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -81,5 +77,4 @@ const styles = StyleSheet.create({
   buttonText: { color: '#fff', fontSize: 18, fontWeight: 'bold' },
   heading: { fontSize: 22, fontWeight: 'bold', color: '#000', marginTop: 8 },
   text: { fontSize: 18, color: '#000' },
-  link: { fontSize: 18, color: '#0b5d1e', fontWeight: 'bold', paddingVertical: 16 },
 });

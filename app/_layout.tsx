@@ -1,11 +1,17 @@
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 
+import { StoreProvider } from '../src/db/StoreProvider';
+
 export default function RootLayout() {
   return (
-    <>
-      <Stack screenOptions={{ headerShown: false }} />
+    <StoreProvider>
+      <Stack>
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="demo" options={{ title: 'Demo data' }} />
+        <Stack.Screen name="scan-test" options={{ title: 'Scan test' }} />
+      </Stack>
       <StatusBar style="dark" />
-    </>
+    </StoreProvider>
   );
 }

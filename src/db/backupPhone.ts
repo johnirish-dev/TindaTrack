@@ -7,63 +7,48 @@ import { manilaDay } from '../logic/time';
 import { parseBackup, type Backup } from './backup';
 import { openPhoneStore } from './expo';
 import type { Store } from './store';
+import { DEMO_FILE, REAL_FILE } from './StoreProvider';
 
-const REAL_FILE = 'tindatrack.db';
-const DEMO_FILE = 'demo.db';
 const LAST_BACKUP = 'lastBackupAt';
 
 const safetyFile = (demo: boolean) => new File(Paths.document, demo ? 'bago-i-restore-demo.json' : 'bago-i-restore.json');
-
-async function withStore<T>(demo: boolean, work: (store: Store) => Promise<T>): Promise<T> {
-  const { store, close } = await openPhoneStore(demo ? DEMO_FILE : REAL_FILE);
-  try {
-    return await work(store);
-  } finally {
-    await close();
-  }
-}
 
 async function save(file: File, data: Backup): Promise<void> {
   file.create({ overwrite: true });
   await file.write(JSON.stringify(data));
 }
 
-/** While demo data is loaded, it is what the More screen works on. */
-export async function status() {
-  const demo = await withStore(true, async (store) => (await store.listProducts()).length > 0);
-  return withStore(demo, async (store) => ({
-    demo,
+export async function backupStatus(store: Store, demo: boolean) {
+  return {
     products: (await store.listProducts()).length,
     lastBackupAt: Number(await store.getSetting(LAST_BACKUP)) || null,
     canUndoRestore: safetyFile(demo).exists,
-  }));
+  };
 }
 
-async function prepare(demo: boolean) {
+async function prepare(store: Store, demo: boolean) {
   const now = Date.now();
-  const data = await withStore(demo, (store) => store.exportData(demo));
+  const data = await store.exportData(demo);
   const time = new Date(now + 8 * 60 * 60 * 1000).toISOString().slice(11, 16).replace(':', '');
   const name = `tindatrack-${demo ? 'DEMO-' : ''}${manilaDay(now)}-${time}.json`;
   return { now, data, name };
 }
 
-/** Recorded only after saving worked: a failed attempt is not a backup. */
-const remember = (demo: boolean, at: number) => withStore(demo, (store) => store.setSetting(LAST_BACKUP, String(at)));
-
-export async function shareBackup(demo: boolean): Promise<void> {
-  const { now, data, name } = await prepare(demo);
+export async function shareBackup(store: Store, demo: boolean): Promise<void> {
+  const { now, data, name } = await prepare(store, demo);
   const file = new File(Paths.cache, name);
   await save(file, data);
   await shareAsync(file.uri, { mimeType: 'application/json', dialogTitle: 'I-save ang backup' });
-  await remember(demo, now);
+  // Recorded only after it worked: a failed attempt is not a backup.
+  await store.setSetting(LAST_BACKUP, String(now));
 }
 
 /** Saves into a folder the person chooses. Returns the file's name. */
-export async function saveBackupToPhone(demo: boolean): Promise<string> {
+export async function saveBackupToPhone(store: Store, demo: boolean): Promise<string> {
   const folder = await Directory.pickDirectoryAsync();
-  const { now, data, name } = await prepare(demo);
+  const { now, data, name } = await prepare(store, demo);
   await folder.createFile(name, 'application/json').write(JSON.stringify(data));
-  await remember(demo, now);
+  await store.setSetting(LAST_BACKUP, String(now));
   return name;
 }
 
@@ -76,14 +61,23 @@ export async function pickBackup(): Promise<Backup | null> {
   return parseBackup(await new File(picked.assets[0].uri).text());
 }
 
-/** Keeps a copy of what is there now, then replaces it. */
-export function restoreBackup(backup: Backup): Promise<void> {
-  return withStore(backup.demo, async (store) => {
-    await save(safetyFile(backup.demo), await store.exportData(backup.demo));
-    await store.restore(backup);
-  });
+async function keepCopyThenRestore(store: Store, backup: Backup): Promise<void> {
+  await save(safetyFile(backup.demo), await store.exportData(backup.demo));
+  await store.restore(backup);
 }
 
-export async function undoRestore(demo: boolean): Promise<void> {
-  await restoreBackup(parseBackup(await safetyFile(demo).text()));
+/**
+ * Demo backups go into the demo file and real ones into the real file. The open
+ * store is reused when it holds that file, so it is never opened twice.
+ */
+export async function restoreBackup(backup: Backup, open: { store: Store; isDemo: boolean }): Promise<void> {
+  if (open.isDemo === backup.demo) return keepCopyThenRestore(open.store, backup);
+  const other = await openPhoneStore(backup.demo ? DEMO_FILE : REAL_FILE);
+  try {
+    await keepCopyThenRestore(other.store, backup);
+  } finally {
+    await other.close();
+  }
 }
+
+export const readSafetyCopy = async (demo: boolean) => parseBackup(await safetyFile(demo).text());
