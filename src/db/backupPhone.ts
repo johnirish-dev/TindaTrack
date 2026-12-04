@@ -1,6 +1,6 @@
 /** Backup and restore on the phone: files, sharing and picking. */
 import { getDocumentAsync } from 'expo-document-picker';
-import { File, Paths } from 'expo-file-system';
+import { Directory, File, Paths } from 'expo-file-system';
 import { shareAsync } from 'expo-sharing';
 
 import { manilaDay } from '../logic/time';
@@ -39,20 +39,39 @@ export async function status() {
   }));
 }
 
-export async function shareBackup(demo: boolean): Promise<void> {
+async function prepare(demo: boolean) {
   const now = Date.now();
   const data = await withStore(demo, (store) => store.exportData(demo));
   const time = new Date(now + 8 * 60 * 60 * 1000).toISOString().slice(11, 16).replace(':', '');
-  const file = new File(Paths.cache, `tindatrack-${demo ? 'DEMO-' : ''}${manilaDay(now)}-${time}.json`);
+  const name = `tindatrack-${demo ? 'DEMO-' : ''}${manilaDay(now)}-${time}.json`;
+  return { now, data, name };
+}
+
+/** Recorded only after saving worked: a failed attempt is not a backup. */
+const remember = (demo: boolean, at: number) => withStore(demo, (store) => store.setSetting(LAST_BACKUP, String(at)));
+
+export async function shareBackup(demo: boolean): Promise<void> {
+  const { now, data, name } = await prepare(demo);
+  const file = new File(Paths.cache, name);
   await save(file, data);
   await shareAsync(file.uri, { mimeType: 'application/json', dialogTitle: 'I-save ang backup' });
-  // Only now: a failed save or share must not look like a backup.
-  await withStore(demo, (store) => store.setSetting(LAST_BACKUP, String(now)));
+  await remember(demo, now);
+}
+
+/** Saves into a folder the person chooses. Returns the file's name. */
+export async function saveBackupToPhone(demo: boolean): Promise<string> {
+  const folder = await Directory.pickDirectoryAsync();
+  const { now, data, name } = await prepare(demo);
+  await folder.createFile(name, 'application/json').write(JSON.stringify(data));
+  await remember(demo, now);
+  return name;
 }
 
 /** Null when the person closes the file chooser. */
 export async function pickBackup(): Promise<Backup | null> {
-  const picked = await getDocumentAsync({ type: '*/*', copyToCacheDirectory: true });
+  // Read the chosen file where it is. A temporary copy can land in a folder the
+  // app is not allowed to read, for example inside Expo Go.
+  const picked = await getDocumentAsync({ type: '*/*', copyToCacheDirectory: false });
   if (picked.canceled) return null;
   return parseBackup(await new File(picked.assets[0].uri).text());
 }

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { pickBackup, restoreBackup, shareBackup, status, undoRestore } from '../src/db/backupPhone';
+import { pickBackup, restoreBackup, saveBackupToPhone, shareBackup, status, undoRestore } from '../src/db/backupPhone';
 import { manilaDay } from '../src/logic/time';
 
 type Status = Awaited<ReturnType<typeof status>>;
@@ -44,7 +44,7 @@ export default function More() {
     run(async () => '');
   }, []);
 
-  const backup = (demo: boolean) =>
+  const backup = (demo: boolean, toPhone: boolean) =>
     run(async () => {
       const ok = await confirm(
         'May pangalan ng suki',
@@ -52,6 +52,10 @@ export default function More() {
         'I-backup',
       );
       if (!ok) return '';
+      if (toPhone) {
+        const name = await saveBackupToPhone(demo);
+        return `Na-save sa phone: ${name}. Kung masira o mawala ang phone, mawawala rin ito.`;
+      }
       await shareBackup(demo);
       return 'Nagawa ang backup. Tiyaking na-save ito sa labas ng phone.';
     });
@@ -94,7 +98,8 @@ export default function More() {
           <>
             <Text style={styles.text}>Produkto: {info.products}</Text>
             <Text style={styles.text}>Huling backup: {info.lastBackupAt ? manilaDay(info.lastBackupAt) : 'wala pa'}</Text>
-            {button('I-backup', () => backup(info.demo))}
+            {button('I-save sa phone', () => backup(info.demo, true))}
+            {button('I-share ang backup (Drive, Messenger)', () => backup(info.demo, false))}
             {button('I-restore mula sa file', restore)}
             {info.canUndoRestore && button('Ibalik ang dati (bago ang restore)', undo)}
           </>
