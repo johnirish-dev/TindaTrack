@@ -1,8 +1,8 @@
-/** A full-screen camera that reads one barcode, then hands it back. */
+/** A full-screen camera that reads barcodes and hands them back. */
 import { useAudioPlayer } from 'expo-audio';
 import { CameraView, useCameraPermissions, type BarcodeType } from 'expo-camera';
 import * as Haptics from 'expo-haptics';
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Linking, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -10,8 +10,18 @@ import { createScanFilter } from '../logic/scanFilter';
 
 const BARCODE_TYPES: BarcodeType[] = ['ean13', 'ean8', 'upc_a', 'upc_e', 'code128'];
 
+type Props = {
+  onScanned: (code: string) => void;
+  onClose: () => void;
+  /** Keeps reading until closed; each barcode still counts once. */
+  many?: boolean;
+  /** What happened to the last scan. */
+  status?: string;
+  children?: ReactNode;
+};
+
 /** Mount it only while scanning, so the camera is off the rest of the time. */
-export function BarcodeScanner({ onScanned, onClose }: { onScanned: (code: string) => void; onClose: () => void }) {
+export function BarcodeScanner({ onScanned, onClose, many, status, children }: Props) {
   const [permission, requestPermission] = useCameraPermissions();
   const [torch, setTorch] = useState(false);
   const [filter] = useState(createScanFilter);
@@ -22,7 +32,7 @@ export function BarcodeScanner({ onScanned, onClose }: { onScanned: (code: strin
 
   function read(data: string, type: string) {
     if (done.current || !filter.fromCamera(data, type, Date.now())) return;
-    done.current = true;
+    done.current = !many;
     beep.seekTo(0);
     beep.play();
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -60,8 +70,10 @@ export function BarcodeScanner({ onScanned, onClose }: { onScanned: (code: strin
             )}
           </View>
         )}
+        {!!status && <Text style={styles.title}>{status}</Text>}
+        {children}
         {button(torch ? 'Light off' : 'Light on', () => setTorch((on) => !on))}
-        {button('Close', onClose)}
+        {button(many ? 'Done' : 'Close', onClose)}
       </SafeAreaView>
     </Modal>
   );

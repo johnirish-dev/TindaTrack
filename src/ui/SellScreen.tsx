@@ -3,16 +3,22 @@ import { useEffect, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import type { Store } from '../db/store';
-import { addToCart, cartTotal, keyOf, readCart, refreshCart, setCount, type CartLine, type Kind } from '../logic/cart';
+import { CART, type Store } from '../db/store';
+import { addToCart, cartTotal, fromSale, keyOf, readCart, refreshCart, setCount, toSaleLines, type CartLine, type Kind } from '../logic/cart';
 import { formatPeso } from '../logic/money';
-import type { SellOption } from '../logic/selling';
+import { changeFor, type SellOption } from '../logic/selling';
 import { BarcodeScanner } from './BarcodeScanner';
 import { confirm } from './confirm';
+import { CashSheet, UtangSheet } from './Payment';
+import { PriceCheck } from './PriceCheck';
 import { QuickAdd } from './QuickAdd';
+import { RecentSales, UndoSale } from './RecentSales';
+import { BigButton } from './Sheet';
 import { SizeChooser, type SellUnit } from './SizeChooser';
 
-const CART = 'cart';
+export const SELLER = 'sellerName';
+
+type Sold = { saleId: string; title: string; detail: string };
 
 /** The number of one line, which can be typed over. */
 function Count({ line, onChange }: { line: CartLine; onChange: (count: number) => void }) {
@@ -43,9 +49,17 @@ export function SellScreen({ store, focusKey }: { store: Store; focusKey: number
   const [code, setCode] = useState('');
   const [message, setMessage] = useState('');
   const [camera, setCamera] = useState(false);
+  const [scanNote, setScanNote] = useState('');
+  const [checking, setChecking] = useState(false);
   /** The product whose sizes are being chosen, and a barcode that is new. */
   const [choosing, setChoosing] = useState<{ productId: string; note?: string } | null>(null);
   const [newCode, setNewCode] = useState<string | null>(null);
+  const [paying, setPaying] = useState<'cash' | 'utang' | null>(null);
+  const [sold, setSold] = useState<Sold | null>(null);
+  const [undoing, setUndoing] = useState(false);
+  const [history, setHistory] = useState(false);
+  /** Stops a double tap from saving the same sale twice. */
+  const saving = useRef(false);
   // The latest values, for work that finishes after a scan.
   const cartNow = useRef<CartLine[]>([]);
   const unitsNow = useRef<SellUnit[]>([]);
@@ -77,6 +91,7 @@ export function SellScreen({ store, focusKey }: { store: Store; focusKey: number
   const sizesOf = (productId: string) => unitsNow.current.filter((unit) => unit.productId === productId);
 
   function add(productId: string, option: SellOption, kind: Kind = 'size') {
+    setSold(null);
     keep(addToCart(cartNow.current, productId, sizesOf(productId)[0].name, option, kind));
     setChoosing(null);
     setSearch('');
@@ -91,25 +106,39 @@ export function SellScreen({ store, focusKey }: { store: Store; focusKey: number
     setChoosing({ productId });
   }
 
+  // The camera stays open unless something else needs the screen.
+  function note(text: string) {
+    setMessage(text);
+    setScanNote(text);
+  }
+
   async function scanned(barcode: string) {
-    setCamera(false);
     setMessage('');
     try {
       const found = await store.findByBarcode(barcode);
-      if (!found) return setNewCode(barcode);
+      if (!found) {
+        setCamera(false);
+        return setNewCode(barcode);
+      }
       const unit = unitsNow.current.find((u) => u.unitId === found.unitId);
       // A box that is only bought: never sell something else without asking.
       if (!unit) {
-        if (!sizesOf(found.productId).length) return setMessage('This product has no selling price');
+        if (!sizesOf(found.productId).length) return note('This product has no selling price');
+        setCamera(false);
         return setChoosing({ productId: found.productId, note: 'This barcode has no selling price. Choose a size.' });
       }
-      if (unit.baseUnit === 'gram') return pick(unit.productId);
+      if (unit.baseUnit === 'gram') {
+        setCamera(false);
+        return pick(unit.productId);
+      }
       // A scan adds once; more of the same is set with + or by typing.
       if (cartNow.current.some((line) => line.key === keyOf(unit.productId, unit))) {
-        return setMessage(`${unit.name} is already in the sale. Use + to add more.`);
+        return note(`${unit.name} is already in the sale. Use + to add more.`);
       }
       add(unit.productId, unit);
+      setScanNote(`Added ${unit.name}`);
     } catch (error) {
+      setCamera(false);
       say(error);
     }
   }
@@ -121,6 +150,54 @@ export function SellScreen({ store, focusKey }: { store: Store; focusKey: number
       pick(productId);
     } catch (error) {
       say(error);
+    }
+  }
+
+  /** After an undo, the items come back so they can be corrected and sold again. */
+  async function undone(saleId: string) {
+    setUndoing(false);
+    setHistory(false);
+    setSold(null);
+    try {
+      const lines = fromSale(await store.saleLines(saleId), unitsNow.current);
+      keep(refreshCart([...cartNow.current, ...lines], unitsNow.current).cart);
+      setMessage('The sale was undone. Its items are back in the list.');
+    } catch (error) {
+      say(error);
+    }
+  }
+
+  async function sell(payment: 'cash' | 'utang', extra: { cashCentavos?: number; suki?: { id: string; name: string } }) {
+    const lines = cartNow.current;
+    if (saving.current || !lines.length) return;
+    saving.current = true;
+    setPaying(null);
+    setMessage('');
+    try {
+      const total = cartTotal(lines);
+      const change = payment === 'cash' ? changeFor(total, extra.cashCentavos!) : 0;
+      const saleId = await store.recordSale({
+        payment,
+        sukiId: extra.suki?.id,
+        userName: (await store.getSetting(SELLER)) || 'Owner',
+        lines: toSaleLines(lines),
+        clearCart: true,
+      });
+      cartNow.current = [];
+      setCart([]);
+      const stock = await store.listProducts();
+      const below = stock.filter((p) => p.stock < 0 && lines.some((line) => line.productId === p.id)).map((p) => p.name);
+      setSold({
+        saleId,
+        title: payment === 'cash' ? `Change ${formatPeso(change)}` : `Utang saved for ${extra.suki!.name}`,
+        detail:
+          `Sale of ${formatPeso(total)} saved.` +
+          (below.length ? ` Please count: ${below.join(', ')} (the app shows less than zero).` : ''),
+      });
+    } catch (error) {
+      say(error);
+    } finally {
+      saving.current = false;
     }
   }
 
@@ -148,10 +225,23 @@ export function SellScreen({ store, focusKey }: { store: Store; focusKey: number
 
   return (
     <View style={styles.screen}>
+      {sold && (
+        <View style={styles.sold}>
+          <Text style={styles.total}>{sold.title}</Text>
+          <Text style={styles.note}>{sold.detail}</Text>
+          <BigButton plain label="Undo this sale" onPress={() => setUndoing(true)} />
+        </View>
+      )}
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Pressable accessibilityRole="button" style={styles.main} onPress={() => setCamera(true)}>
+        <Pressable accessibilityRole="button" style={styles.main}
+          onPress={() => {
+            setScanNote('');
+            setCamera(true);
+          }}
+        >
           <Text style={styles.mainText}>Scan</Text>
         </Pressable>
+        <BigButton plain label="Price check (no sale)" onPress={() => setChecking(true)} />
         <TextInput
           style={styles.input}
           value={search}
@@ -222,16 +312,65 @@ export function SellScreen({ store, focusKey }: { store: Store; focusKey: number
         />
       </ScrollView>
 
+      {cart.length > 0 && (
+        <View style={styles.pay}>
+          <View style={styles.grow}>
+            <BigButton label="Exact" onPress={() => sell('cash', { cashCentavos: cartTotal(cartNow.current) })} />
+          </View>
+          <View style={styles.grow}>
+            <BigButton label="Cash" onPress={() => setPaying('cash')} />
+          </View>
+          <View style={styles.grow}>
+            <BigButton label="Utang" onPress={() => setPaying('utang')} />
+          </View>
+        </View>
+      )}
+
       <View style={styles.totalBar}>
         <Text style={styles.total}>Total {formatPeso(cartTotal(cart))}</Text>
-        {cart.length > 0 && (
-          <Pressable accessibilityRole="button" style={styles.clear} onPress={clear}>
-            <Text style={styles.clearText}>Clear</Text>
-          </Pressable>
-        )}
+        <Pressable accessibilityRole="button" style={styles.clear} onPress={cart.length > 0 ? clear : () => setHistory(true)}>
+          <Text style={styles.clearText}>{cart.length > 0 ? 'Clear' : 'Recent sales'}</Text>
+        </Pressable>
       </View>
 
-      {camera && <BarcodeScanner onScanned={scanned} onClose={() => setCamera(false)} />}
+      {paying === 'cash' && (
+        <CashSheet
+          totalCentavos={cartTotal(cart)}
+          onPay={(cashCentavos) => sell('cash', { cashCentavos })}
+          onClose={() => setPaying(null)}
+        />
+      )}
+      {paying === 'utang' && (
+        <UtangSheet
+          store={store}
+          totalCentavos={cartTotal(cart)}
+          onPick={(suki) => sell('utang', { suki })}
+          onClose={() => setPaying(null)}
+        />
+      )}
+      {sold && undoing && (
+        <UndoSale
+          store={store}
+          saleId={sold.saleId}
+          onClose={() => setUndoing(false)}
+          onDone={() => undone(sold.saleId)}
+        />
+      )}
+      {history && <RecentSales store={store} onUndone={undone} onClose={() => setHistory(false)} />}
+      {camera && (
+        <BarcodeScanner many status={scanNote} onScanned={scanned} onClose={() => setCamera(false)}>
+          {cart.length > 0 && (
+            <BigButton
+              label={`Exact ${formatPeso(cartTotal(cart))}`}
+              onPress={() => {
+                setCamera(false);
+                sell('cash', { cashCentavos: cartTotal(cartNow.current) });
+              }}
+            />
+          )}
+        </BarcodeScanner>
+      )}
+      {checking && <PriceCheck store={store} onClose={() => setChecking(false)} />}
       {choosing && (
         <SizeChooser
           units={sizesOf(choosing.productId)}
@@ -271,6 +410,8 @@ const styles = StyleSheet.create({
   tileText: { fontSize: 17, fontWeight: 'bold', color: '#000' },
   tileDetail: { fontSize: 15, color: '#0b5d1e' },
   warning: { fontSize: 18, fontWeight: 'bold', color: '#b00020' },
+  sold: { gap: 6, padding: 10, marginBottom: 8, borderWidth: 3, borderColor: '#0b5d1e', borderRadius: 8 },
+  pay: { flexDirection: 'row', gap: 8, paddingTop: 8 },
   totalBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 10, borderTopWidth: 2, borderColor: '#000' },
   total: { fontSize: 28, fontWeight: 'bold', color: '#000' },
   clear: { minHeight: 52, justifyContent: 'center', alignItems: 'center', borderWidth: 2, borderColor: '#0b5d1e', borderRadius: 8, paddingHorizontal: 20 },

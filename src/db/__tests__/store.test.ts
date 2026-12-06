@@ -132,6 +132,13 @@ describe('database', () => {
     expect(costs).toEqual([3750, 2500, 6176, 6176, 1544]);
   });
 
+  test('refuses to sell a removed product, and saves nothing', async () => {
+    const productId = await addNoodles();
+    await store.removeProduct(productId);
+    await expect(store.recordSale({ payment: 'cash', userName: 'Ako', lines: [line(productId, 1)] })).rejects.toThrow('removed');
+    expect(await rows('sales')).toEqual([]);
+  });
+
   test('restock adds stock, keeps the pack price and checks off the list', async () => {
     const productId = await addNoodles();
     await db.run(

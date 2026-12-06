@@ -1,0 +1,102 @@
+/** The latest sales, and undoing a wrong one with a reason. */
+import { useEffect, useState } from 'react';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
+
+import type { Store } from '../db/store';
+import { formatPeso } from '../logic/money';
+import { manilaDay } from '../logic/time';
+import { BigButton, Sheet } from './Sheet';
+
+const REASONS = ['Wrong item or amount', 'Customer cancelled'];
+
+/** Asks why, then undoes the sale: stock and utang go back. */
+export function UndoSale(props: { store: Store; saleId: string; onDone: () => void; onClose: () => void }) {
+  const [other, setOther] = useState('');
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function undo(reason: string) {
+    setBusy(true);
+    try {
+      await props.store.voidSale(props.saleId, reason);
+      props.onDone();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : String(error));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet title="Why undo this sale?" onClose={props.onClose}>
+      {REASONS.map((reason) => (
+        <BigButton key={reason} label={reason} disabled={busy} onPress={() => undo(reason)} />
+      ))}
+      <TextInput
+        accessibilityLabel="Other reason"
+        placeholder="Other reason"
+        placeholderTextColor="#555"
+        style={styles.input}
+        value={other}
+        onChangeText={setOther}
+      />
+      <BigButton label="Undo with this reason" disabled={busy || !other.trim()} onPress={() => undo(other)} />
+      {!!message && <Text style={styles.warning}>{message}</Text>}
+      <BigButton plain label="Keep the sale" onPress={props.onClose} />
+    </Sheet>
+  );
+}
+
+type Sale = Awaited<ReturnType<Store['recentSales']>>[number];
+
+const clock = (at: number) => new Date(at + 8 * 60 * 60 * 1000).toISOString().slice(11, 16);
+
+export function RecentSales(props: { store: Store; onUndone: (saleId: string) => void; onClose: () => void }) {
+  const { store, onClose } = props;
+  const [sales, setSales] = useState<Sale[]>();
+  const [undoing, setUndoing] = useState<string | null>(null);
+
+  useEffect(() => {
+    store.recentSales().then(setSales);
+  }, [store]);
+
+  if (undoing) {
+    return (
+      <UndoSale
+        store={store}
+        saleId={undoing}
+        onClose={() => setUndoing(null)}
+        onDone={() => props.onUndone(undoing)}
+      />
+    );
+  }
+
+  return (
+    <Sheet title="Recent sales" onClose={onClose}>
+      <BigButton plain label="Back" onPress={onClose} />
+      {sales?.length === 0 && <Text style={styles.text}>No sales yet</Text>}
+      {sales?.map((sale) => (
+        <View key={sale.id} style={styles.sale}>
+          <Text style={styles.total}>{formatPeso(sale.totalCentavos)}</Text>
+          <Text style={styles.text}>
+            {manilaDay(sale.at)} {clock(sale.at)} · {sale.payment === 'utang' ? `utang: ${sale.sukiName}` : 'cash'} ·{' '}
+            {sale.userName}
+          </Text>
+          <Text style={styles.text}>{sale.items}</Text>
+          {sale.voidedAt === null ? (
+            <BigButton plain label="Undo" onPress={() => setUndoing(sale.id)} />
+          ) : (
+            <Text style={styles.warning}>Undone: {sale.voidReason}</Text>
+          )}
+        </View>
+      ))}
+    </Sheet>
+  );
+}
+
+const styles = StyleSheet.create({
+  sale: { gap: 4, borderBottomWidth: 1, borderColor: '#bbb', paddingBottom: 10 },
+  total: { fontSize: 22, fontWeight: 'bold', color: '#000' },
+  text: { fontSize: 16, color: '#333' },
+  input: { borderWidth: 2, borderColor: '#000', borderRadius: 8, padding: 12, fontSize: 20, color: '#000' },
+  warning: { fontSize: 18, fontWeight: 'bold', color: '#b00020' },
+});

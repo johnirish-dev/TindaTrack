@@ -71,7 +71,7 @@ export default function Paninda() {
               </Text>
               {item.baseUnit === 'gram' && !!item.unitLabel && <Text style={styles.detail}>per {item.unitLabel}</Text>}
               <Text style={[styles.detail, item.stock <= 0 && styles.out]}>
-                {item.stock <= 0 ? 'Out of stock' : formatStock(item.stock, item.baseUnit)}
+                {item.stock < 0 ? 'Please count' : item.stock === 0 ? 'Out of stock' : formatStock(item.stock, item.baseUnit)}
               </Text>
             </View>
           </Pressable>

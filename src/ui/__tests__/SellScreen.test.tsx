@@ -47,11 +47,13 @@ async function open() {
   await screen.findByText('Choose amount');
 }
 
-async function scan(code = CODE) {
+async function scan(code = CODE, { stay = false } = {}) {
   await fireEvent.press(screen.getByText('Scan'));
   const read = { data: code, type: 'ean13' };
   await act(async () => showToCamera(read));
   await act(async () => showToCamera(read));
+  // The camera stays open after a known item; close it unless asked not to.
+  if (!stay && screen.queryByText('Done')) await fireEvent.press(screen.getByText('Done'));
 }
 
 test('a button adds one each tap, and the sale is still there after reopening', async () => {
@@ -116,4 +118,77 @@ test('a box barcode with no price asks before selling anything', async () => {
   await scan('9780306406157');
   expect(screen.getByText(/no selling price/)).toBeTruthy();
   expect(screen.getByText('Total ₱0.00')).toBeTruthy();
+});
+
+const stockOf = async (name: string) => (await store.listProducts()).find((p) => p.name === name)?.stock;
+
+test('scan then Exact sells in two taps, and an undo puts the stock back', async () => {
+  await open();
+  await scan(CODE, { stay: true });
+  expect(screen.getByText('Added Egg')).toBeTruthy();
+  await fireEvent.press(screen.getByText('Exact ₱9.00'));
+  expect(await screen.findByText('Change ₱0.00')).toBeTruthy();
+  expect(screen.getByText(/Please count: Egg/)).toBeTruthy();
+  expect(await stockOf('Egg')).toBe(-1);
+  expect(await store.getSetting('cart')).toBe('[]');
+
+  await fireEvent.press(screen.getByText('Undo this sale'));
+  await fireEvent.press(screen.getByText('Customer cancelled'));
+  expect(await screen.findByText(/The sale was undone/)).toBeTruthy();
+  expect(await stockOf('Egg')).toBe(0);
+  // The items are back, ready to be corrected.
+  expect(screen.getByText('Total ₱9.00')).toBeTruthy();
+});
+
+test('cash shows the change and saves the seller name', async () => {
+  await store.setSetting('sellerName', 'Ana');
+  await open();
+  await scan();
+  await fireEvent.press(screen.getByText('Cash'));
+  await fireEvent.changeText(screen.getByLabelText('Other amount'), '5');
+  expect(screen.getByText('Not enough cash')).toBeTruthy();
+  await fireEvent.press(screen.getByText('₱20'));
+
+  expect(await screen.findByText('Change ₱11.00')).toBeTruthy();
+  expect(await store.recentSales()).toMatchObject([{ totalCentavos: 900, userName: 'Ana', items: '1 × Egg (piece)' }]);
+});
+
+test('utang adds a new customer and asks before saving', async () => {
+  await open();
+  await scan();
+  await fireEvent.press(screen.getByText('Utang'));
+  await fireEvent.changeText(screen.getByLabelText('Customer name'), 'Demo Suki');
+  await fireEvent.press(screen.getByText('Add new customer "Demo Suki"'));
+  // Nothing is stored until the yes.
+  expect(await store.listSuki()).toEqual([]);
+  expect(await screen.findByText("Put ₱9.00 on Demo Suki's utang?")).toBeTruthy();
+  await fireEvent.press(screen.getByText('Yes, save as utang'));
+
+  expect(await screen.findByText('Utang saved for Demo Suki')).toBeTruthy();
+  expect(await store.listSuki()).toMatchObject([{ name: 'Demo Suki', owedCentavos: 900 }]);
+
+  // The list shows names only; the amount appears after picking one.
+  await scan();
+  await fireEvent.press(screen.getByText('Utang'));
+  await screen.findByText('Demo Suki');
+  expect(screen.queryByText(/owes/i)).toBeNull();
+  await fireEvent.press(screen.getByText('Demo Suki'));
+  expect(screen.getByText('Owes ₱9.00 now, ₱18.00 after this.')).toBeTruthy();
+});
+
+test('pressing Exact twice at once saves one sale, and the next scan starts fresh', async () => {
+  await open();
+  await scan();
+  const exact = screen.getByText('Exact');
+  await act(async () => {
+    void fireEvent.press(exact);
+    void fireEvent.press(exact);
+  });
+  expect(await screen.findByText('Change ₱0.00')).toBeTruthy();
+  expect(await store.recentSales()).toHaveLength(1);
+  expect(await stockOf('Egg')).toBe(-1);
+
+  await scan();
+  expect(screen.queryByText('Change ₱0.00')).toBeNull();
+  expect(screen.getByText('Total ₱9.00')).toBeTruthy();
 });

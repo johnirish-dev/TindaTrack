@@ -11,6 +11,9 @@ import { BACKUP_FORMAT, type Backup } from './backup';
 import { migrate, SCHEMA_VERSION, TABLE_NAMES } from './schema';
 import type { Db, Sql, Value } from './types';
 
+/** The setting that holds the unfinished sale. */
+export const CART = 'cart';
+
 export type Options = { newId: () => string; now: () => number };
 
 export type NewUnit = {
@@ -40,6 +43,8 @@ export type NewSale = {
   sukiId?: string;
   userName: string;
   at?: number;
+  /** Empties the saved unfinished sale in the same step, so it cannot be sold twice. */
+  clearCart?: boolean;
   lines: { productId: string; label: string; count: number; baseQty: number; totalCentavos: number }[];
 };
 
@@ -410,7 +415,7 @@ export async function openStore(db: Db, { newId, now }: Options) {
     },
 
     /** Selling is never blocked, even when stock shows zero. */
-    recordSale({ payment, sukiId, userName, lines, at = now() }: NewSale): Promise<string> {
+    recordSale({ payment, sukiId, userName, lines, at = now(), clearCart }: NewSale): Promise<string> {
       return write(async (tx) => {
         if (lines.length === 0) throw new Error('No items');
         if (payment === 'utang' && !sukiId) throw new Error('Choose a customer');
@@ -419,6 +424,8 @@ export async function openStore(db: Db, { newId, now }: Options) {
         for (const line of lines) {
           assertWhole(line.baseQty, 'baseQty');
           assertWhole(line.totalCentavos, 'totalCentavos');
+          const [live] = await tx.all('SELECT 1 FROM products WHERE id = ? AND deletedAt IS NULL', [line.productId]);
+          if (!live) throw new Error('A product in this sale was removed');
           // Updated after each line, so a repeated product is costed in turn.
           const known = await runningOf(tx, line.productId);
           const costCentavos = costOf(known.inventory, line.baseQty);
@@ -438,6 +445,9 @@ export async function openStore(db: Db, { newId, now }: Options) {
           }
         }
         if (payment === 'utang') await addEntry(tx, sukiId!, 'charge', totalCentavos, { at, saleId });
+        if (clearCart) {
+          await tx.run(`UPDATE settings SET value = '[]', updatedAt = ? WHERE key = ?`, [now(), CART]);
+        }
         return saleId;
       });
     },
@@ -477,6 +487,46 @@ export async function openStore(db: Db, { newId, now }: Options) {
           saleId,
         ]);
       });
+    },
+
+    /** The latest sales with their items, newest first. */
+    recentSales() {
+      return db.all<{
+        id: string;
+        at: number;
+        payment: 'cash' | 'utang';
+        totalCentavos: number;
+        userName: string;
+        voidedAt: number | null;
+        voidReason: string | null;
+        sukiName: string | null;
+        items: string;
+      }>(
+        `SELECT s.id, s.at, s.payment, s.totalCentavos, s.userName, s.voidedAt, s.voidReason, k.name AS sukiName,
+           (SELECT group_concat(l.count || ' × ' || p.name || ' (' || l.label || ')', ', ')
+            FROM sale_lines l JOIN products p ON p.id = l.productId WHERE l.saleId = s.id) AS items
+         FROM sales s LEFT JOIN suki k ON k.id = s.sukiId
+         WHERE s.deletedAt IS NULL ORDER BY s.at DESC, s.seq DESC LIMIT 30`,
+      );
+    },
+
+    saleLines(saleId: string) {
+      return db.all<{ productId: string; name: string; label: string; count: number; baseQty: number; totalCentavos: number }>(
+        `SELECT l.productId, p.name, l.label, l.count, l.baseQty, l.totalCentavos
+         FROM sale_lines l JOIN products p ON p.id = l.productId WHERE l.saleId = ? ORDER BY l.seq`,
+        [saleId],
+      );
+    },
+
+    /** Customers by name, with what each still owes (reversal rows cancel out). */
+    listSuki() {
+      return db.all<{ id: string; name: string; owedCentavos: number }>(
+        `SELECT k.id, k.name,
+           COALESCE(SUM(CASE e.type WHEN 'charge' THEN e.amountCentavos WHEN 'payment' THEN -e.amountCentavos ELSE 0 END), 0)
+             AS owedCentavos
+         FROM suki k LEFT JOIN utang_entries e ON e.sukiId = k.id AND e.deletedAt IS NULL
+         WHERE k.deletedAt IS NULL GROUP BY k.id ORDER BY k.name COLLATE NOCASE`,
+      );
     },
 
     addSuki(name: string): Promise<string> {

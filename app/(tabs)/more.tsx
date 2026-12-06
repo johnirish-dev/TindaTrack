@@ -7,6 +7,7 @@ import type { Backup } from '../../src/db/backup';
 import { useStore } from '../../src/db/StoreProvider';
 import { manilaDay } from '../../src/logic/time';
 import { confirm } from '../../src/ui/confirm';
+import { SellerName } from '../../src/ui/SellerName';
 import { Screen } from '../../src/ui/Screen';
 
 type Status = Awaited<ReturnType<typeof backupStatus>>;
@@ -104,6 +105,7 @@ export default function More() {
           </>
         )}
         <Text style={styles.text}>{message}</Text>
+        <SellerName key={revision} store={store} />
 
         <Link href="/demo" style={styles.link}>
           Demo data

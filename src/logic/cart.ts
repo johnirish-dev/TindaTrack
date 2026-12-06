@@ -113,3 +113,16 @@ export function refreshCart(cart: CartLine[], units: CurrentUnit[]): { cart: Car
   }
   return { cart: fresh, removed };
 }
+type SoldLine = { productId: string; name: string; label: string; count: number; baseQty: number; totalCentavos: number };
+
+/** The lines of an undone sale, ready to be put back and corrected. */
+export function fromSale(lines: SoldLine[], units: CurrentUnit[]): CartLine[] {
+  return lines.map(({ productId, name, label, count, baseQty, totalCentavos }) => {
+    const unitQty = baseQty / count;
+    const priceCentavos = totalCentavos / count;
+    const sized = units.some((unit) => unit.productId === productId && unit.baseQty === unitQty && unit.label === label);
+    const kind: Kind = sized ? 'size' : label.endsWith(' kilo') ? 'kilos' : label.startsWith('₱') ? 'pesos' : 'size';
+    const key = keyOf(productId, { label, baseQty: unitQty, priceCentavos });
+    return { key, productId, name, label, count, unitQty, priceCentavos, kind };
+  });
+}

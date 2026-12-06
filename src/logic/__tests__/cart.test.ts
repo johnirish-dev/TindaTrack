@@ -1,6 +1,6 @@
 import { describe, expect, test } from '@jest/globals';
 
-import { addToCart, cartTotal, readCart, refreshCart, setCount, toSaleLines } from '../cart';
+import { addToCart, cartTotal, fromSale, readCart, refreshCart, setCount, toSaleLines } from '../cart';
 
 const piece = { label: 'piece', baseQty: 1, priceCentavos: 1500 };
 const box = { label: 'box', baseQty: 12, priceCentavos: 17000 };
@@ -20,6 +20,14 @@ describe('cart', () => {
   test('a count of zero removes the line', () => {
     expect(setCount(cart, cart[0].key, 0)).toHaveLength(1);
     expect(setCount(cart, cart[0].key, 5)[0].count).toBe(5);
+  });
+
+  test('an undone sale comes back as the same lines', () => {
+    const units = [{ ...piece, productId: 'n', name: 'Noodles', baseUnit: 'piece' as const }];
+    const sold = toSaleLines(cart).map((line) => ({ ...line, name: 'Noodles' }));
+    expect(fromSale(sold.slice(0, 1), units)).toEqual(cart.slice(0, 1));
+    const loose = { productId: 'r', name: 'Rice', label: '0.75 kilo', count: 2, baseQty: 1500, totalCentavos: 8200 };
+    expect(fromSale([loose], units)[0]).toMatchObject({ kind: 'kilos', unitQty: 750, priceCentavos: 4100, count: 2 });
   });
 
   test('damaged saved text is ignored', () => {
