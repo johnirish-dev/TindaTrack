@@ -74,3 +74,21 @@ test('erasing removes the name and every typed word, keeping the totals', async 
   await expect(store.leaveMoney(sukiId, 100)).rejects.toThrow('no longer exists');
   await expect(addSale(sukiId)).rejects.toThrow('no longer exists');
 });
+
+test('restoring an older backup does not bring an erased customer back', async () => {
+  const settled = await store.addSuki('Zenaida Secret');
+  await store.addOldUtang(settled, 5000, 'typed-note');
+  const owing = await store.exportData(false);
+  await store.payUtang(settled, 5000);
+  const paid = await store.exportData(false);
+  await store.eraseSuki(settled);
+
+  await store.restore(paid);
+  expect(JSON.stringify(await store.exportData(false))).not.toMatch(/Zenaida|typed-/);
+  expect(await store.listBalances()).toEqual([]);
+
+  // The older file still had the debt: it stays visible, without the name.
+  await store.restore(owing);
+  expect(JSON.stringify(await store.exportData(false))).not.toMatch(/Zenaida|typed-/);
+  expect(await store.listBalances()).toMatchObject([{ name: 'Erased customer', owedCentavos: 5000 }]);
+});

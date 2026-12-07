@@ -36,6 +36,9 @@ const FROM_LEFT_NOTE = 'From left money';
 /** A debt given up on: it clears the balance but no money came in. */
 export const WRITE_OFF_NOTE = 'Written off';
 const ERASED = 'Erased';
+const ERASED_NAME = 'Erased customer';
+/** Set while erased text may still sit in unused space in the database file. */
+const CLEANUP = 'cleanupPending';
 
 export type Options = { newId: () => string; now: () => number };
 
@@ -278,6 +281,59 @@ export async function openStore(db: Db, { newId, now }: Options) {
     });
   }
 
+  async function putSetting(tx: Sql, key: string, value: string): Promise<void> {
+    if ((await setting(tx, key)) === undefined) await insert(tx, 'settings', { key, value });
+    else await tx.run('UPDATE settings SET value = ?, updatedAt = ? WHERE key = ?', [value, now(), key]);
+  }
+
+  /** Removes the name and everything typed about a customer. */
+  async function scrubSuki(tx: Sql, sukiId: string, hide: boolean): Promise<void> {
+    const time = now();
+    await tx.run('UPDATE suki SET name = ?, note = NULL, deletedAt = ?, updatedAt = ? WHERE id = ?', [
+      ERASED_NAME,
+      hide ? time : null,
+      time,
+      sukiId,
+    ]);
+    // The app's own notes say how two rows belong together; typed ones go.
+    const own = [EXTRA_NOTE, USED_NOTE, FROM_LEFT_NOTE, WRITE_OFF_NOTE];
+    await tx.run('UPDATE utang_entries SET note = NULL, updatedAt = ? WHERE sukiId = ? AND note NOT IN (?, ?, ?, ?)', [
+      time,
+      sukiId,
+      ...own,
+    ]);
+    await tx.run('UPDATE utang_entries SET reason = ?, updatedAt = ? WHERE sukiId = ? AND reason IS NOT NULL', [
+      ERASED,
+      time,
+      sukiId,
+    ]);
+    await tx.run('UPDATE sales SET voidReason = ?, updatedAt = ? WHERE sukiId = ? AND voidReason IS NOT NULL', [
+      ERASED,
+      time,
+      sukiId,
+    ]);
+    await tx.run(
+      `UPDATE stock_movements SET reason = ?, updatedAt = ?
+       WHERE reason IS NOT NULL AND saleId IN (SELECT id FROM sales WHERE sukiId = ?)`,
+      [ERASED, time, sukiId],
+    );
+  }
+
+  /**
+   * Rewrites the file so erased text does not linger. A busy database leaves
+   * the mark in place, and it is tried again the next time the app opens.
+   */
+  async function cleanUp(): Promise<void> {
+    if ((await setting(db, CLEANUP)) !== 'yes') return;
+    try {
+      await db.exec('VACUUM; PRAGMA wal_checkpoint(TRUNCATE);');
+      await db.transaction((tx) => putSetting(tx, CLEANUP, 'no'));
+    } catch {
+      // Left for next time.
+    }
+  }
+  await cleanUp();
+
   return {
     outlook,
 
@@ -406,10 +462,7 @@ export async function openStore(db: Db, { newId, now }: Options) {
     getSetting: (key: string) => setting(db, key),
 
     setSetting(key: string, value: string): Promise<void> {
-      return write(async (tx) => {
-        if ((await setting(tx, key)) === undefined) await insert(tx, 'settings', { key, value });
-        else await tx.run('UPDATE settings SET value = ?, updatedAt = ? WHERE key = ?', [value, now(), key]);
-      });
+      return write((tx) => putSetting(tx, key, value));
     },
 
     /** Everything, read in one transaction so the parts agree with each other. */
@@ -423,7 +476,10 @@ export async function openStore(db: Db, { newId, now }: Options) {
 
     /** Replaces everything with a checked backup (see parseBackup). */
     async restore(backup: Backup): Promise<void> {
+      let again = false;
       await write(async (tx) => {
+        // Someone erased here stays erased, even if the backup is older.
+        const erased = await tx.all<{ id: string }>('SELECT id FROM suki WHERE name = ?', [ERASED_NAME]);
         for (const name of TABLE_NAMES) {
           // Only real column names may reach the SQL.
           const columns = (await tx.all<{ name: string }>(`PRAGMA table_info(${name})`)).map((c) => c.name);
@@ -437,10 +493,23 @@ export async function openStore(db: Db, { newId, now }: Options) {
             );
           }
         }
+        for (const { id } of erased) {
+          const [back] = await tx.all('SELECT 1 FROM suki WHERE id = ?', [id]);
+          if (!back) continue;
+          // An old backup may hold a debt that was settled later: keep that one
+          // in the list, without the name, so the money is not lost track of.
+          const entries = await utangOf(tx, id);
+          await scrubSuki(tx, id, owedBy(entries) === 0 && heldFor(entries) === 0);
+          again = true;
+        }
       });
       storeId = (await setting(db, 'storeId'))!;
       deviceId = (await setting(db, 'deviceId'))!;
       running.clear();
+      if (again) {
+        await write((tx) => putSetting(tx, CLEANUP, 'yes'));
+        await cleanUp();
+      }
     },
 
     movementsOf: (productId: string) => movementsOf(db, productId),
@@ -925,38 +994,10 @@ export async function openStore(db: Db, { newId, now }: Options) {
         const entries = await utangOf(tx, sukiId);
         if (owedBy(entries) !== 0) throw new Error('They still owe money. Pay or mark it as paid first.');
         if (heldFor(entries) !== 0) throw new Error('You are still keeping their money. Give it back first.');
-        const time = now();
-        await tx.run('UPDATE suki SET name = ?, note = NULL, deletedAt = ?, updatedAt = ? WHERE id = ?', [
-          'Erased customer',
-          time,
-          time,
-          sukiId,
-        ]);
-        // The app's own notes say how two rows belong together; typed ones go.
-        const own = [EXTRA_NOTE, USED_NOTE, FROM_LEFT_NOTE, WRITE_OFF_NOTE];
-        await tx.run(
-          `UPDATE utang_entries SET note = NULL, updatedAt = ? WHERE sukiId = ? AND note NOT IN (?, ?, ?, ?)`,
-          [time, sukiId, ...own],
-        );
-        await tx.run('UPDATE utang_entries SET reason = ?, updatedAt = ? WHERE sukiId = ? AND reason IS NOT NULL', [
-          ERASED,
-          time,
-          sukiId,
-        ]);
-        await tx.run('UPDATE sales SET voidReason = ?, updatedAt = ? WHERE sukiId = ? AND voidReason IS NOT NULL', [
-          ERASED,
-          time,
-          sukiId,
-        ]);
-        await tx.run(
-          `UPDATE stock_movements SET reason = ?, updatedAt = ?
-           WHERE reason IS NOT NULL AND saleId IN (SELECT id FROM sales WHERE sukiId = ?)`,
-          [ERASED, time, sukiId],
-        );
+        await scrubSuki(tx, sukiId, true);
+        await putSetting(tx, CLEANUP, 'yes');
       });
-      // Rewrites the file so the old text does not linger in unused space. The
-      // erase is already saved, so a busy database must not report a failure.
-      await db.exec('VACUUM; PRAGMA wal_checkpoint(TRUNCATE);').catch(() => {});
+      await cleanUp();
     },
 
     renameSuki(sukiId: string, name: string): Promise<void> {

@@ -80,7 +80,7 @@ export function SukiSheet({ store, person, onChanged, onClose, onErased }: Props
     }
     const ok = await confirm(
       `Erase ${person.name}?`,
-      'Their name and notes are removed. The amounts stay. This cannot be undone.',
+      'Their name and notes are removed. The amounts stay. The "Undo a restore" copies on this phone are deleted too. This cannot be undone.',
       'Erase',
     );
     if (ok) await store.eraseSuki(person.id).then(onErased, say);

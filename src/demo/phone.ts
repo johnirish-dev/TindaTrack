@@ -5,6 +5,7 @@
 import { randomUUID } from 'expo-crypto';
 import { deleteDatabaseAsync } from 'expo-sqlite';
 
+import { forgetCopies } from '../db/backupPhone';
 import { openPhoneStore } from '../db/expo';
 import { DEMO_FILE } from '../db/StoreProvider';
 import { seedDemo } from './seed';
@@ -22,4 +23,5 @@ export async function clearDemo(): Promise<void> {
   // Opening first makes sure there is a file to delete.
   await (await openPhoneStore(DEMO_FILE)).close();
   await deleteDatabaseAsync(DEMO_FILE);
+  await forgetCopies(true);
 }
