@@ -11,6 +11,28 @@ const REASONS = ['Wrong item or amount', 'Customer cancelled'];
 
 /** Asks why, then undoes the sale: stock and utang go back. */
 export function UndoSale(props: { store: Store; saleId: string; onDone: () => void; onClose: () => void }) {
+  return (
+    <UndoReason
+      title="Why undo this sale?"
+      keepLabel="Keep the sale"
+      reasons={REASONS}
+      run={(reason) => props.store.voidSale(props.saleId, reason)}
+      onDone={props.onDone}
+      onClose={props.onClose}
+    />
+  );
+}
+
+/** Asks for a reason, then runs the undo. */
+export function UndoReason(props: {
+  title: string;
+  keepLabel: string;
+  /** Common reasons, one tap each. */
+  reasons: string[];
+  run: (reason: string) => Promise<void>;
+  onDone: () => void;
+  onClose: () => void;
+}) {
   const [other, setOther] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -18,7 +40,7 @@ export function UndoSale(props: { store: Store; saleId: string; onDone: () => vo
   async function undo(reason: string) {
     setBusy(true);
     try {
-      await props.store.voidSale(props.saleId, reason);
+      await props.run(reason);
       props.onDone();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error));
@@ -27,8 +49,8 @@ export function UndoSale(props: { store: Store; saleId: string; onDone: () => vo
   }
 
   return (
-    <Sheet title="Why undo this sale?" onClose={props.onClose}>
-      {REASONS.map((reason) => (
+    <Sheet title={props.title} onClose={props.onClose}>
+      {props.reasons.map((reason) => (
         <BigButton key={reason} label={reason} disabled={busy} onPress={() => undo(reason)} />
       ))}
       <TextInput
@@ -41,7 +63,7 @@ export function UndoSale(props: { store: Store; saleId: string; onDone: () => vo
       />
       <BigButton label="Undo with this reason" disabled={busy || !other.trim()} onPress={() => undo(other)} />
       {!!message && <Text style={styles.warning}>{message}</Text>}
-      <BigButton plain label="Keep the sale" onPress={props.onClose} />
+      <BigButton plain label={props.keepLabel} onPress={props.onClose} />
     </Sheet>
   );
 }

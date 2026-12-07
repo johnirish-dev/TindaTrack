@@ -9,9 +9,15 @@ import type { Store } from '../db/store';
 import { emptyForm, oddAmount, toProduct, type BaseUnit } from '../logic/productForm';
 import { confirm } from './confirm';
 
-type Props = { store: Store; barcode: string; onDone: (productId: string) => void };
+type Props = {
+  store: Store;
+  barcode: string;
+  onDone: (productId: string) => void;
+  /** Set while restocking: the restock itself adds the stock. */
+  noStock?: boolean;
+};
 
-export function QuickAdd({ store, barcode, onDone }: Props) {
+export function QuickAdd({ store, barcode, onDone, noStock }: Props) {
   const [name, setName] = useState('');
   const [price, setPrice] = useState('');
   const [stock, setStock] = useState('');
@@ -69,7 +75,7 @@ export function QuickAdd({ store, barcode, onDone }: Props) {
         </Pressable>
       ))}
       {field(loose ? 'Price for 1 kilo' : 'Price', price, setPrice, true)}
-      {field(loose ? 'Stock now (kilo, optional)' : 'Stock now (pieces, optional)', stock, setStock, true)}
+      {!noStock && field(loose ? 'Stock now (kilo, optional)' : 'Stock now (pieces, optional)', stock, setStock, true)}
       {!!message && <Text style={styles.warning}>{message}</Text>}
       <Pressable accessibilityRole="button" style={styles.save} disabled={busy} onPress={save}>
         <Text style={styles.chosenText}>Save</Text>

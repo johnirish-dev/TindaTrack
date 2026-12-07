@@ -18,10 +18,12 @@ type Props = {
   /** What happened to the last scan. */
   status?: string;
   children?: ReactNode;
+  /** Shown above the camera, where the keyboard cannot cover it. */
+  above?: ReactNode;
 };
 
 /** Mount it only while scanning, so the camera is off the rest of the time. */
-export function BarcodeScanner({ onScanned, onClose, many, status, children }: Props) {
+export function BarcodeScanner({ onScanned, onClose, many, status, children, above }: Props) {
   const [permission, requestPermission] = useCameraPermissions();
   const [torch, setTorch] = useState(false);
   const [filter] = useState(createScanFilter);
@@ -49,6 +51,7 @@ export function BarcodeScanner({ onScanned, onClose, many, status, children }: P
     <Modal visible animationType="slide" onRequestClose={onClose}>
       <SafeAreaView style={styles.screen}>
         <Text style={styles.title}>Point the camera at the barcode</Text>
+        {above}
         {permission?.granted ? (
           <CameraView
             style={styles.camera}

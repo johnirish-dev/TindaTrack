@@ -47,6 +47,14 @@ export default function Paninda() {
       <Pressable accessibilityRole="button" style={styles.add} onPress={() => router.push('/product')}>
         <Text style={styles.addText}>+ Add product</Text>
       </Pressable>
+      <View style={styles.pair}>
+        <Pressable accessibilityRole="button" style={[styles.add, styles.half]} onPress={() => router.push('/restock')}>
+          <Text style={styles.addText}>Restock</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" style={[styles.add, styles.half]} onPress={() => router.push('/count')}>
+          <Text style={styles.addText}>Count stock</Text>
+        </Pressable>
+      </View>
       <ScanToProduct
         store={store}
         onKnown={(id) => router.push({ pathname: '/product', params: { id } })}
@@ -85,6 +93,8 @@ const styles = StyleSheet.create({
   search: { borderWidth: 2, borderColor: '#000', borderRadius: 8, padding: 12, fontSize: 18, color: '#000' },
   add: { minHeight: 52, justifyContent: 'center', alignItems: 'center', backgroundColor: '#0b5d1e', borderRadius: 8, marginTop: 8 },
   addText: { color: '#fff', fontSize: 18, fontWeight: 'bold' },
+  pair: { flexDirection: 'row', gap: 8 },
+  half: { flex: 1 },
   row: { flexDirection: 'row', gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderColor: '#bbb' },
   left: { flex: 1 },
   right: { alignItems: 'flex-end' },

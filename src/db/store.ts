@@ -14,7 +14,10 @@ import type { Db, Sql, Value } from './types';
 /** The setting that holds the unfinished sale. */
 export const CART = 'cart';
 
-export type Options = { newId: () => string; now: () => number };
+/** The setting that holds the unfinished restock list. */
+export const RESTOCK_DRAFT = 'restockDraft';
+
+export type Options ={ newId: () => string; now: () => number };
 
 export type NewUnit = {
   /** Set when changing a size that is already saved. */
@@ -51,7 +54,17 @@ export type NewSale = {
 export type NewRestock = {
   place: string;
   at?: number;
-  lines: { productId: string; label: string; count: number; packQty: number; packCostCentavos: number }[];
+  /** Empties this saved setting in the same step, so a saved list cannot be saved twice. */
+  clearSetting?: string;
+  lines: {
+    productId: string;
+    label: string;
+    count: number;
+    packQty: number;
+    packCostCentavos: number;
+    /** The exact total paid, when it is not count × packCostCentavos. */
+    paidCentavos?: number;
+  }[];
 };
 
 type Row = Record<string, Value | boolean | undefined>;
@@ -369,14 +382,18 @@ export async function openStore(db: Db, { newId, now }: Options) {
       );
     },
 
-    recordRestock({ place, lines, at = now() }: NewRestock): Promise<string> {
+    recordRestock({ place, lines, at = now(), clearSetting }: NewRestock): Promise<string> {
       return write(async (tx) => {
+        if (lines.length === 0) throw new Error('No items');
         const restockId = await insert(tx, 'restocks', { at, place });
         for (const line of lines) {
           assertWhole(line.count, 'count');
           assertWhole(line.packCostCentavos, 'packCostCentavos');
           const qty = line.count * line.packQty;
-          const paidCentavos = line.count * line.packCostCentavos;
+          const paidCentavos = line.paidCentavos ?? line.count * line.packCostCentavos;
+          assertWhole(paidCentavos, 'paidCentavos');
+          const [live] = await tx.all('SELECT 1 FROM products WHERE id = ? AND deletedAt IS NULL', [line.productId]);
+          if (!live) throw new Error('A product in this restock was removed');
           await insert(tx, 'restock_lines', { ...line, restockId, paidCentavos });
           running.delete(line.productId);
           await insert(tx, 'stock_movements', {
@@ -392,7 +409,97 @@ export async function openStore(db: Db, { newId, now }: Options) {
             [qty, now(), line.productId],
           );
         }
+        if (clearSetting) await tx.run(`UPDATE settings SET value = '{}', updatedAt = ? WHERE key = ?`, [now(), clearSetting]);
         return restockId;
+      });
+    },
+
+    /** The price per pack paid last time for this pack size, or undefined. */
+    async lastPackCost(productId: string, packQty: number): Promise<number | undefined> {
+      const [row] = await db.all<{ packCostCentavos: number }>(
+        `SELECT l.packCostCentavos FROM restock_lines l JOIN restocks r ON r.id = l.restockId
+         WHERE l.productId = ? AND l.packQty = ? AND r.voidedAt IS NULL AND r.deletedAt IS NULL
+         ORDER BY r.at DESC, r.seq DESC LIMIT 1`,
+        [productId, packQty],
+      );
+      return row?.packCostCentavos;
+    },
+
+    /** A new pack size that is bought, not sold. Returns its id. */
+    addPackSize(productId: string, label: string, baseQty: number): Promise<string> {
+      return write(async (tx) => {
+        assertWhole(baseQty, 'baseQty');
+        const name = label.trim();
+        if (!name) throw new Error('Enter a name for the pack');
+        if (baseQty <= 0) throw new Error('Enter the amount in the pack');
+        const [live] = await tx.all('SELECT 1 FROM products WHERE id = ? AND deletedAt IS NULL', [productId]);
+        if (!live) throw new Error('This product no longer exists');
+        const [same] = await tx.all(
+          'SELECT 1 FROM product_units WHERE productId = ? AND deletedAt IS NULL AND lower(label) = lower(?)',
+          [productId, name],
+        );
+        if (same) throw new Error(`There is already a size called "${name}"`);
+        return insert(tx, 'product_units', { productId, label: name, baseQty, isSale: false, isPurchase: true, quickButton: false });
+      });
+    },
+
+    /** Changes the selling price of one size. */
+    setUnitPrice(unitId: string, priceCentavos: number): Promise<void> {
+      return write(async (tx) => {
+        assertWhole(priceCentavos, 'priceCentavos');
+        if (priceCentavos <= 0) throw new Error('The price must be more than zero');
+        await tx.run('UPDATE product_units SET priceCentavos = ?, updatedAt = ? WHERE id = ? AND deletedAt IS NULL', [
+          priceCentavos,
+          now(),
+          unitId,
+        ]);
+      });
+    },
+
+    /** The latest restocks with their items, newest first. */
+    recentRestocks() {
+      return db.all<{
+        id: string;
+        at: number;
+        place: string;
+        paidCentavos: number;
+        voidedAt: number | null;
+        voidReason: string | null;
+        items: string;
+      }>(
+        `SELECT r.id, r.at, r.place, r.voidedAt, r.voidReason,
+           (SELECT COALESCE(SUM(l.paidCentavos), 0) FROM restock_lines l WHERE l.restockId = r.id) AS paidCentavos,
+           (SELECT group_concat(l.count || ' × ' || p.name || ' (' || l.label || ')', ', ')
+            FROM restock_lines l JOIN products p ON p.id = l.productId WHERE l.restockId = r.id) AS items
+         FROM restocks r WHERE r.deletedAt IS NULL ORDER BY r.at DESC, r.seq DESC LIMIT 30`,
+      );
+    },
+
+    /** Takes the stock back out with reversing entries, keeping the history. */
+    voidRestock(restockId: string, reason: string): Promise<void> {
+      return write(async (tx) => {
+        const [restock] = await tx.all<{ voidedAt: number | null }>('SELECT voidedAt FROM restocks WHERE id = ?', [restockId]);
+        if (!restock || restock.voidedAt !== null) throw new Error('That restock does not exist or was already undone');
+        if (!reason.trim()) throw new Error('A reason is needed');
+        const time = now();
+        running.clear();
+        const added = await tx.all<object>(
+          'SELECT * FROM stock_movements WHERE restockId = ? AND reversesId IS NULL AND deletedAt IS NULL',
+          [restockId],
+        );
+        for (const movement of added.map((row) => clean<Movement>(row))) {
+          await insert(tx, 'stock_movements', reversalOf([movement], movement.id, '', time, reason));
+          await tx.run(
+            'UPDATE shopping_items SET boughtQty = MAX(0, boughtQty - ?), updatedAt = ? WHERE productId = ? AND deletedAt IS NULL',
+            [movement.qty, time, (movement as Movement & { productId: string }).productId],
+          );
+        }
+        await tx.run('UPDATE restocks SET voidedAt = ?, voidReason = ?, updatedAt = ? WHERE id = ?', [
+          time,
+          reason.trim(),
+          time,
+          restockId,
+        ]);
       });
     },
 
