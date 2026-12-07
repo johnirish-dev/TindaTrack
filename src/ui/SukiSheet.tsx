@@ -2,10 +2,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 
-import type { Store } from '../db/store';
+import { WRITE_OFF_NOTE, type Store } from '../db/store';
 import { formatPeso, parsePeso } from '../logic/money';
 import { pesoText } from '../logic/productForm';
 import { manilaDay } from '../logic/time';
+import { confirm } from './confirm';
 import { UndoReason, UndoSale } from './RecentSales';
 import { BigButton, Sheet } from './Sheet';
 
@@ -15,16 +16,24 @@ type Action = 'pay' | 'old' | 'leave' | 'take' | 'use' | 'rename';
 
 function title(entry: Entry): string {
   if (entry.type === 'charge') return entry.saleId ? 'Utang' : 'Old utang';
-  if (entry.type === 'payment') return 'Paid';
+  if (entry.type === 'payment') return entry.note === WRITE_OFF_NOTE ? 'Marked as paid' : 'Paid';
   return entry.type === 'deposit' ? 'Left money' : 'Took left money';
 }
 
-type Props = { store: Store; person: Person; onChanged: () => Promise<unknown>; onClose: () => void };
+type Props = {
+  store: Store;
+  person: Person;
+  onChanged: () => Promise<unknown>;
+  onClose: () => void;
+  onErased: () => void;
+};
 
-export function SukiSheet({ store, person, onChanged, onClose }: Props) {
+export function SukiSheet({ store, person, onChanged, onClose, onErased }: Props) {
   const [history, setHistory] = useState<Entry[]>();
   const [action, setAction] = useState<Action | null>(null);
   const [undoing, setUndoing] = useState<Entry | null>(null);
+  const [message, setMessage] = useState('');
+  const say = (error: unknown) => setMessage(error instanceof Error ? error.message : String(error));
 
   const read = () => store.sukiHistory(person.id).then(setHistory);
   useEffect(() => {
@@ -55,6 +64,28 @@ export function SukiSheet({ store, person, onChanged, onClose }: Props) {
   }
   if (action) return <ActionSheet store={store} person={person} action={action} onDone={done} onClose={() => setAction(null)} />;
 
+  async function markPaid() {
+    const ok = await confirm(
+      'Mark as paid?',
+      `Use this only if you will not collect ${formatPeso(person.owedCentavos)}. It is not counted as money received.`,
+      'Mark as paid',
+    );
+    if (ok) await store.markPaid(person.id).then(done, say);
+  }
+
+  async function erase() {
+    setMessage('');
+    if (person.owedCentavos || person.leftCentavos) {
+      return setMessage('Settle first: they must owe nothing and have no left money.');
+    }
+    const ok = await confirm(
+      `Erase ${person.name}?`,
+      'Their name and notes are removed. The amounts stay. This cannot be undone.',
+      'Erase',
+    );
+    if (ok) await store.eraseSuki(person.id).then(onErased, say);
+  }
+
   const owed = person.owedCentavos;
   const left = person.leftCentavos;
   return (
@@ -67,6 +98,7 @@ export function SukiSheet({ store, person, onChanged, onClose }: Props) {
       {left > 0 && <BigButton plain label="Take left money" onPress={() => setAction('take')} />}
       <BigButton plain label="Add old utang" onPress={() => setAction('old')} />
       <BigButton plain label="Change name" onPress={() => setAction('rename')} />
+      {owed > 0 && <BigButton plain label="Mark as paid" onPress={markPaid} />}
       <BigButton plain label="Back" onPress={onClose} />
 
       <Text style={styles.total}>History</Text>
@@ -78,7 +110,7 @@ export function SukiSheet({ store, person, onChanged, onClose }: Props) {
           </Text>
           <Text style={styles.text}>{manilaDay(entry.at)}</Text>
           {!!entry.items && <Text style={styles.text}>{entry.items}</Text>}
-          {!!entry.note && <Text style={styles.text}>{entry.note}</Text>}
+          {!!entry.note && entry.note !== WRITE_OFF_NOTE && <Text style={styles.text}>{entry.note}</Text>}
           {entry.undoneReason === null ? (
             <BigButton plain label="Undo" onPress={() => setUndoing(entry)} />
           ) : (
@@ -86,6 +118,8 @@ export function SukiSheet({ store, person, onChanged, onClose }: Props) {
           )}
         </View>
       ))}
+      {!!message && <Text style={styles.warning}>{message}</Text>}
+      <BigButton plain label="Erase customer" onPress={erase} />
     </Sheet>
   );
 }

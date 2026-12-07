@@ -33,6 +33,9 @@ export const RESTOCK_DRAFT = 'restockDraft';
 const EXTRA_NOTE = 'Extra from payment';
 const USED_NOTE = 'Used to pay debt';
 const FROM_LEFT_NOTE = 'From left money';
+/** A debt given up on: it clears the balance but no money came in. */
+export const WRITE_OFF_NOTE = 'Written off';
+const ERASED = 'Erased';
 
 export type Options = { newId: () => string; now: () => number };
 
@@ -169,8 +172,11 @@ export async function openStore(db: Db, { newId, now }: Options) {
       throw error;
     });
 
-  const addEntry = (tx: Sql, sukiId: string, type: UtangType, amountCentavos: number, extra: Row = {}) =>
-    insert(tx, 'utang_entries', { at: now(), ...extra, sukiId, type, amountCentavos });
+  async function addEntry(tx: Sql, sukiId: string, type: UtangType, amountCentavos: number, extra: Row = {}) {
+    const [live] = await tx.all('SELECT 1 FROM suki WHERE id = ? AND deletedAt IS NULL', [sukiId]);
+    if (!live) throw new Error('This customer no longer exists');
+    return insert(tx, 'utang_entries', { at: now(), ...extra, sukiId, type, amountCentavos });
+  }
 
   /** A friendly message instead of the database's "UNIQUE constraint failed". */
   async function assertBarcodesFree(tx: Sql, units: NewUnit[], productId = '') {
@@ -295,8 +301,9 @@ export async function openStore(db: Db, { newId, now }: Options) {
       const [paid] = await db.all<{ paid: number }>(
         `SELECT COALESCE(SUM(e.amountCentavos), 0) AS paid FROM utang_entries e
          WHERE e.type = 'payment' AND e.at >= ? AND e.at < ? AND e.reversesId IS NULL AND e.deletedAt IS NULL
+           AND COALESCE(e.note, '') <> ?
            AND NOT EXISTS (SELECT 1 FROM utang_entries r WHERE r.reversesId = e.id)`,
-        between,
+        [...between, WRITE_OFF_NOTE],
       );
       const top = await db.all<{ name: string; total: number }>(
         `SELECT p.name, SUM(l.totalCentavos) AS total FROM sale_lines l
@@ -896,16 +903,66 @@ export async function openStore(db: Db, { newId, now }: Options) {
       return write(async (tx) => {
         assertWhole(amountCentavos, 'amountCentavos');
         if (amountCentavos <= 0) throw new Error('Amount must be more than zero');
-        const [live] = await tx.all('SELECT 1 FROM suki WHERE id = ? AND deletedAt IS NULL', [sukiId]);
-        if (!live) throw new Error('This customer no longer exists');
         await addEntry(tx, sukiId, 'charge', amountCentavos, { note });
       });
+    },
+
+    /** Clears a debt that will not be collected. Not counted as money received. */
+    markPaid(sukiId: string): Promise<void> {
+      return write(async (tx) => {
+        const owed = owedBy(await utangOf(tx, sukiId));
+        if (owed <= 0) throw new Error('Nothing is owed');
+        await addEntry(tx, sukiId, 'payment', owed, { note: WRITE_OFF_NOTE });
+      });
+    },
+
+    /**
+     * Removes the name and everything typed about a customer. The amounts stay,
+     * so totals do not change. Cannot be undone.
+     */
+    async eraseSuki(sukiId: string): Promise<void> {
+      await write(async (tx) => {
+        const entries = await utangOf(tx, sukiId);
+        if (owedBy(entries) !== 0) throw new Error('They still owe money. Pay or mark it as paid first.');
+        if (heldFor(entries) !== 0) throw new Error('You are still keeping their money. Give it back first.');
+        const time = now();
+        await tx.run('UPDATE suki SET name = ?, note = NULL, deletedAt = ?, updatedAt = ? WHERE id = ?', [
+          'Erased customer',
+          time,
+          time,
+          sukiId,
+        ]);
+        // The app's own notes say how two rows belong together; typed ones go.
+        const own = [EXTRA_NOTE, USED_NOTE, FROM_LEFT_NOTE, WRITE_OFF_NOTE];
+        await tx.run(
+          `UPDATE utang_entries SET note = NULL, updatedAt = ? WHERE sukiId = ? AND note NOT IN (?, ?, ?, ?)`,
+          [time, sukiId, ...own],
+        );
+        await tx.run('UPDATE utang_entries SET reason = ?, updatedAt = ? WHERE sukiId = ? AND reason IS NOT NULL', [
+          ERASED,
+          time,
+          sukiId,
+        ]);
+        await tx.run('UPDATE sales SET voidReason = ?, updatedAt = ? WHERE sukiId = ? AND voidReason IS NOT NULL', [
+          ERASED,
+          time,
+          sukiId,
+        ]);
+        await tx.run(
+          `UPDATE stock_movements SET reason = ?, updatedAt = ?
+           WHERE reason IS NOT NULL AND saleId IN (SELECT id FROM sales WHERE sukiId = ?)`,
+          [ERASED, time, sukiId],
+        );
+      });
+      // Rewrites the file so the old text does not linger in unused space. The
+      // erase is already saved, so a busy database must not report a failure.
+      await db.exec('VACUUM; PRAGMA wal_checkpoint(TRUNCATE);').catch(() => {});
     },
 
     renameSuki(sukiId: string, name: string): Promise<void> {
       return write(async (tx) => {
         if (!name.trim()) throw new Error('A name is needed');
-        await tx.run('UPDATE suki SET name = ?, updatedAt = ? WHERE id = ?', [name.trim(), now(), sukiId]);
+        await tx.run('UPDATE suki SET name = ?, updatedAt = ? WHERE id = ? AND deletedAt IS NULL', [name.trim(), now(), sukiId]);
       });
     },
 

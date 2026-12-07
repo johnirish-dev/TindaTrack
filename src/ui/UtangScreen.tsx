@@ -11,7 +11,14 @@ import { SukiSheet } from './SukiSheet';
 type Person = Awaited<ReturnType<Store['listBalances']>>[number];
 
 /** `refresh` changes whenever the screen should read the data again. */
-export function UtangScreen({ store, refresh = 0 }: { store: Store; refresh?: number }) {
+type Props = {
+  store: Store;
+  refresh?: number;
+  /** Deletes the copies on the phone that still hold an erased name. */
+  forgetCopies?: () => void | Promise<void>;
+};
+
+export function UtangScreen({ store, refresh = 0, forgetCopies }: Props) {
   const [people, setPeople] = useState<Person[]>();
   const [by, setBy] = useState<'biggest' | 'oldest'>('biggest');
   const [search, setSearch] = useState('');
@@ -25,6 +32,17 @@ export function UtangScreen({ store, refresh = 0 }: { store: Store; refresh?: nu
   useEffect(() => {
     read();
   }, [store, refresh]);
+
+  async function erased() {
+    setOpen(null);
+    await read();
+    try {
+      await forgetCopies?.();
+      setMessage('Erased. Delete old backup files you saved or shared: they still have the name.');
+    } catch (error) {
+      setMessage(`Erased, but old copies on this phone were not deleted: ${String(error)}`);
+    }
+  }
 
   async function add() {
     try {
@@ -94,6 +112,7 @@ export function UtangScreen({ store, refresh = 0 }: { store: Store; refresh?: nu
           person={people.find((p) => p.id === open)!}
           onChanged={read}
           onClose={() => setOpen(null)}
+          onErased={erased}
         />
       )}
     </View>

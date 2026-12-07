@@ -1,5 +1,6 @@
 /** Screen tests: paying, left money and undoing a sale from the Utang tab. */
 import { beforeEach, expect, jest, test } from '@jest/globals';
+import { Alert } from 'react-native';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { CART, openStore, type Store } from '../../db/store';
@@ -67,4 +68,20 @@ test('adding a name that is already listed opens it instead', async () => {
   await fireEvent.press(screen.getByText('Save'));
   expect(await screen.findByText('Owes ₱18.00')).toBeTruthy();
   expect(await store.listBalances()).toHaveLength(1);
+});
+
+test("a debt is settled before a customer can be erased", async () => {
+  jest.spyOn(Alert, "alert").mockImplementation((_t, _m, buttons) => buttons?.[1].onPress?.());
+  const forget = jest.fn<() => void>();
+  await render(<UtangScreen store={store} forgetCopies={forget} />);
+  await fireEvent.press(await screen.findByText("Demo Suki"));
+  await fireEvent.press(await screen.findByText("Erase customer"));
+  expect(screen.getByText("Settle first: they must owe nothing and have no left money.")).toBeTruthy();
+
+  await fireEvent.press(screen.getByText("Mark as paid"));
+  expect(await screen.findByText("Owes ₱0.00")).toBeTruthy();
+  await fireEvent.press(screen.getByText("Erase customer"));
+  expect(await screen.findByText(/^Erased\. Delete old backup files/)).toBeTruthy();
+  expect(forget).toHaveBeenCalled();
+  expect(await store.listBalances()).toEqual([]);
 });

@@ -2,10 +2,11 @@ import { Link, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 
-import { backupStatus, pickBackup, readSafetyCopy, restoreBackup, saveBackupToPhone, shareBackup } from '../../src/db/backupPhone';
+import { backupStatus, pickBackup, restoreBackup, safetyCopies, saveBackupToPhone, shareBackup } from '../../src/db/backupPhone';
 import type { Backup } from '../../src/db/backup';
 import { useStore } from '../../src/db/StoreProvider';
 import { manilaDay } from '../../src/logic/time';
+import { EarlierCopies } from '../../src/ui/EarlierCopies';
 import { confirm } from '../../src/ui/confirm';
 import { SellerName } from '../../src/ui/SellerName';
 import { Screen } from '../../src/ui/Screen';
@@ -17,6 +18,7 @@ export default function More() {
   const [info, setInfo] = useState<Status>();
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const [copies, setCopies] = useState<Backup[] | null>(null);
 
   const read = useCallback(() => backupStatus(store, isDemo).then(setInfo), [store, isDemo, revision]);
 
@@ -78,12 +80,21 @@ export default function More() {
       return `Restored the ${chosen.demo ? 'DEMO' : 'real'} data (${Date.now() - started} ms).`;
     });
 
-  const undo = () =>
+  const showCopies = () =>
     run(async () => {
-      if (!(await confirm('Undo the restore?', 'This brings back the data from before the last restore.', 'Undo'))) return '';
-      await replaceWith(await readSafetyCopy(isDemo));
+      setCopies((await safetyCopies(isDemo)).map((copy) => copy.backup));
+      return '';
+    });
+
+  const goBack = (copy: Backup) => {
+    setCopies(null);
+    return run(async () => {
+      if (!(await confirm('Go back to this copy?', 'Everything now on the phone will be replaced.', 'Go back'))) return '';
+      await replaceWith(copy);
+      await read();
       return 'The earlier data is back.';
     });
+  };
 
   const button = (label: string, onPress: () => void) => (
     <Pressable style={[styles.button, busy && styles.off]} disabled={busy} onPress={onPress}>
@@ -101,10 +112,11 @@ export default function More() {
             {button('Save backup to phone', () => backup(true))}
             {button('Share backup (Drive, Messenger)', () => backup(false))}
             {button('Restore from a file', restore)}
-            {info.canUndoRestore && button('Undo last restore', undo)}
+            {info.canUndoRestore && button('Undo a restore', showCopies)}
           </>
         )}
         <Text style={styles.text}>{message}</Text>
+        {copies && <EarlierCopies copies={copies} onPick={goBack} onClose={() => setCopies(null)} />}
         <SellerName key={revision} store={store} />
 
         <Link href="/demo" style={styles.link}>

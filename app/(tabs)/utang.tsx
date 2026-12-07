@@ -1,19 +1,20 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 
+import { forgetCopies } from '../../src/db/backupPhone';
 import { useStore } from '../../src/db/StoreProvider';
 import { Screen } from '../../src/ui/Screen';
 import { UtangScreen } from '../../src/ui/UtangScreen';
 
 export default function Utang() {
-  const { store, revision } = useStore();
+  const { store, isDemo, revision } = useStore();
   const [visits, setVisits] = useState(0);
   // Read again each time this tab is opened.
   useFocusEffect(useCallback(() => setVisits((n) => n + 1), []));
 
   return (
     <Screen title="Utang">
-      <UtangScreen key={revision} store={store} refresh={visits} />
+      <UtangScreen key={revision} store={store} refresh={visits} forgetCopies={() => forgetCopies(isDemo)} />
     </Screen>
   );
 }
