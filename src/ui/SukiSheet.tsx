@@ -1,0 +1,183 @@
+/** One customer: balances, money in and out, history and undo. */
+import { useEffect, useRef, useState } from 'react';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
+
+import type { Store } from '../db/store';
+import { formatPeso, parsePeso } from '../logic/money';
+import { pesoText } from '../logic/productForm';
+import { manilaDay } from '../logic/time';
+import { UndoReason, UndoSale } from './RecentSales';
+import { BigButton, Sheet } from './Sheet';
+
+type Person = Awaited<ReturnType<Store['listBalances']>>[number];
+type Entry = Awaited<ReturnType<Store['sukiHistory']>>[number];
+type Action = 'pay' | 'old' | 'leave' | 'take' | 'use' | 'rename';
+
+function title(entry: Entry): string {
+  if (entry.type === 'charge') return entry.saleId ? 'Utang' : 'Old utang';
+  if (entry.type === 'payment') return 'Paid';
+  return entry.type === 'deposit' ? 'Left money' : 'Took left money';
+}
+
+type Props = { store: Store; person: Person; onChanged: () => Promise<unknown>; onClose: () => void };
+
+export function SukiSheet({ store, person, onChanged, onClose }: Props) {
+  const [history, setHistory] = useState<Entry[]>();
+  const [action, setAction] = useState<Action | null>(null);
+  const [undoing, setUndoing] = useState<Entry | null>(null);
+
+  const read = () => store.sukiHistory(person.id).then(setHistory);
+  useEffect(() => {
+    read();
+  }, [store, person.id]);
+
+  async function done() {
+    await onChanged();
+    await read();
+    setAction(null);
+    setUndoing(null);
+  }
+
+  if (undoing?.saleId) {
+    return <UndoSale store={store} saleId={undoing.saleId} onDone={done} onClose={() => setUndoing(null)} />;
+  }
+  if (undoing) {
+    return (
+      <UndoReason
+        title="Why undo this entry?"
+        keepLabel="Keep it"
+        reasons={['Wrong amount', 'Wrong customer']}
+        run={(reason) => store.undoUtang(undoing.id, reason)}
+        onDone={done}
+        onClose={() => setUndoing(null)}
+      />
+    );
+  }
+  if (action) return <ActionSheet store={store} person={person} action={action} onDone={done} onClose={() => setAction(null)} />;
+
+  const owed = person.owedCentavos;
+  const left = person.leftCentavos;
+  return (
+    <Sheet title={person.name} onClose={onClose}>
+      <Text style={styles.total}>Owes {formatPeso(owed)}</Text>
+      <Text style={styles.total}>Left money {formatPeso(left)}</Text>
+      <BigButton label="Pay" onPress={() => setAction('pay')} />
+      {owed > 0 && left > 0 && <BigButton label="Use left money to pay" onPress={() => setAction('use')} />}
+      <BigButton plain label="Leave money" onPress={() => setAction('leave')} />
+      {left > 0 && <BigButton plain label="Take left money" onPress={() => setAction('take')} />}
+      <BigButton plain label="Add old utang" onPress={() => setAction('old')} />
+      <BigButton plain label="Change name" onPress={() => setAction('rename')} />
+      <BigButton plain label="Back" onPress={onClose} />
+
+      <Text style={styles.total}>History</Text>
+      {history?.length === 0 && <Text style={styles.text}>Nothing yet</Text>}
+      {history?.map((entry) => (
+        <View key={entry.id} style={styles.entry}>
+          <Text style={styles.name}>
+            {title(entry)} {formatPeso(entry.amountCentavos)}
+          </Text>
+          <Text style={styles.text}>{manilaDay(entry.at)}</Text>
+          {!!entry.items && <Text style={styles.text}>{entry.items}</Text>}
+          {!!entry.note && <Text style={styles.text}>{entry.note}</Text>}
+          {entry.undoneReason === null ? (
+            <BigButton plain label="Undo" onPress={() => setUndoing(entry)} />
+          ) : (
+            <Text style={styles.warning}>Undone: {entry.undoneReason}</Text>
+          )}
+        </View>
+      ))}
+    </Sheet>
+  );
+}
+
+const TITLES: Record<Action, string> = {
+  pay: 'Payment',
+  old: 'Add old utang',
+  leave: 'Leave money',
+  take: 'Take left money',
+  use: 'Use left money to pay',
+  rename: 'Change name',
+};
+
+function ActionSheet(props: { store: Store; person: Person; action: Action; onDone: () => Promise<void>; onClose: () => void }) {
+  const { store, person, action } = props;
+  const [text, setText] = useState(action === 'rename' ? person.name : '');
+  const [note, setNote] = useState('');
+  const [message, setMessage] = useState('');
+  const saving = useRef(false);
+
+  const amount = parsePeso(text);
+  const extra = action === 'pay' && amount ? amount - person.owedCentavos : 0;
+  /** The most that one tap can fill in. */
+  const all =
+    action === 'pay'
+      ? person.owedCentavos
+      : action === 'take'
+        ? person.leftCentavos
+        : action === 'use'
+          ? Math.min(person.owedCentavos, person.leftCentavos)
+          : 0;
+  const takesNote = action === 'old' || action === 'leave' || action === 'take';
+
+  async function save() {
+    if (saving.current) return;
+    saving.current = true;
+    try {
+      const said = note.trim() || undefined;
+      if (action === 'rename') await store.renameSuki(person.id, text);
+      else {
+        if (!amount) throw new Error('Type an amount');
+        if (action === 'pay') await store.payUtang(person.id, amount);
+        else if (action === 'old') await store.addOldUtang(person.id, amount, said);
+        else if (action === 'leave') await store.leaveMoney(person.id, amount, said);
+        else if (action === 'take') await store.takeMoney(person.id, amount, said);
+        else await store.useLeftMoneyForUtang(person.id, amount);
+      }
+      await props.onDone();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : String(error));
+      saving.current = false;
+    }
+  }
+
+  return (
+    <Sheet title={`${TITLES[action]}: ${person.name}`} onClose={props.onClose}>
+      <TextInput
+        accessibilityLabel={action === 'rename' ? 'New name' : 'Amount'}
+        placeholder={action === 'rename' ? 'Name' : 'Amount'}
+        placeholderTextColor="#555"
+        style={styles.input}
+        value={text}
+        onChangeText={(next) => {
+          setText(next);
+          setMessage('');
+        }}
+        keyboardType={action === 'rename' ? 'default' : 'decimal-pad'}
+      />
+      {all > 0 && <BigButton plain label={`All ${formatPeso(all)}`} onPress={() => setText(pesoText(all))} />}
+      {extra > 0 && <Text style={styles.name}>{formatPeso(extra)} will be kept as left money</Text>}
+      {takesNote && (
+        <TextInput
+          accessibilityLabel="Note"
+          placeholder="Note (optional)"
+          placeholderTextColor="#555"
+          style={styles.input}
+          value={note}
+          onChangeText={setNote}
+        />
+      )}
+      {!!message && <Text style={styles.warning}>{message}</Text>}
+      <BigButton label="Save" onPress={save} />
+      <BigButton plain label="Back" onPress={props.onClose} />
+    </Sheet>
+  );
+}
+
+const styles = StyleSheet.create({
+  total: { fontSize: 22, fontWeight: 'bold', color: '#000' },
+  entry: { gap: 4, borderBottomWidth: 1, borderColor: '#bbb', paddingBottom: 10 },
+  name: { fontSize: 19, fontWeight: 'bold', color: '#000' },
+  text: { fontSize: 16, color: '#333' },
+  input: { borderWidth: 2, borderColor: '#000', borderRadius: 8, padding: 12, fontSize: 20, color: '#000' },
+  warning: { fontSize: 18, fontWeight: 'bold', color: '#b00020' },
+});

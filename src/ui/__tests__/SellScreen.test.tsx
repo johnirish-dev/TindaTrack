@@ -163,8 +163,9 @@ test('utang adds a new customer and asks before saving', async () => {
   expect(await store.listSuki()).toEqual([]);
   expect(await screen.findByText("Put ₱9.00 on Demo Suki's utang?")).toBeTruthy();
   await fireEvent.press(screen.getByText('Yes, save as utang'));
+  expect(await screen.findByText('Utang saved · ₱9.00')).toBeTruthy();
+  expect(screen.queryByText(/Demo Suki/)).toBeNull();
 
-  expect(await screen.findByText('Utang saved for Demo Suki')).toBeTruthy();
   expect(await store.listSuki()).toMatchObject([{ name: 'Demo Suki', owedCentavos: 900 }]);
 
   // The list shows names only; the amount appears after picking one.

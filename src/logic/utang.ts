@@ -48,10 +48,22 @@ export function assertCanWithdraw(entries: UtangEntry[], amountCentavos: number)
  * Blocks an undo that would leave a balance below zero: for example undoing
  * left money that was already taken. Undo the later entry first.
  */
-export function assertCanUndo(entries: UtangEntry[], targetId: string): void {
-  const rest = activeEntries(entries).filter((entry) => entry.id !== targetId);
+export function assertCanUndo(entries: UtangEntry[], ...targetIds: string[]): void {
+  const rest = activeEntries(entries).filter((entry) => !targetIds.includes(entry.id));
   if (heldFor(rest) < 0) throw new Error('The money was already taken: undo that first');
   if (owedBy(rest) < 0) throw new Error('This is already paid: undo the payment first');
+}
+
+export type Balance = { name: string; owedCentavos: number; oldestAt: number | null };
+
+/** Biggest or oldest debt first; those who owe nothing go last, by name. */
+export function sortByDebt<T extends Balance>(list: T[], by: 'biggest' | 'oldest'): T[] {
+  return [...list].sort((a, b) => {
+    const owes = Number(b.owedCentavos > 0) - Number(a.owedCentavos > 0);
+    if (owes) return owes;
+    const order = by === 'biggest' ? b.owedCentavos - a.owedCentavos : (a.oldestAt ?? 0) - (b.oldestAt ?? 0);
+    return order || a.name.localeCompare(b.name);
+  });
 }
 
 /** When the oldest still-unpaid utang was made. Payments cover oldest first. */

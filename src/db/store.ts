@@ -6,7 +6,16 @@ import { normalizeBarcode } from '../logic/barcode';
 import { assertWhole } from '../logic/money';
 import { applyMovement, costOf, inventoryOf, type Inventory, type Movement } from '../logic/stock';
 import { reversalOf } from '../logic/undo';
-import { assertCanUndo, assertCanWithdraw, splitPayment, type UtangEntry, type UtangType } from '../logic/utang';
+import {
+  assertCanUndo,
+  assertCanWithdraw,
+  heldFor,
+  oldestUnpaidAt,
+  owedBy,
+  splitPayment,
+  type UtangEntry,
+  type UtangType,
+} from '../logic/utang';
 import { BACKUP_FORMAT, type Backup } from './backup';
 import { migrate, SCHEMA_VERSION, TABLE_NAMES } from './schema';
 import type { Db, Sql, Value } from './types';
@@ -17,7 +26,12 @@ export const CART = 'cart';
 /** The setting that holds the unfinished restock list. */
 export const RESTOCK_DRAFT = 'restockDraft';
 
-export type Options ={ newId: () => string; now: () => number };
+/** Notes that mark the second row of a two-row action, so both are undone together. */
+const EXTRA_NOTE = 'Extra from payment';
+const USED_NOTE = 'Used to pay debt';
+const FROM_LEFT_NOTE = 'From left money';
+
+export type Options = { newId: () => string; now: () => number };
 
 export type NewUnit = {
   /** Set when changing a size that is already saved. */
@@ -636,6 +650,62 @@ export async function openStore(db: Db, { newId, now }: Options) {
       );
     },
 
+    /** Every customer with both balances and how old the unpaid utang is. */
+    async listBalances() {
+      const people = await db.all<{ id: string; name: string }>('SELECT id, name FROM suki WHERE deletedAt IS NULL');
+      const rows = await db.all<{ sukiId: string }>('SELECT * FROM utang_entries WHERE deletedAt IS NULL ORDER BY at, seq');
+      const bySuki = new Map<string, UtangEntry[]>();
+      for (const row of rows) {
+        const list = bySuki.get(row.sukiId) ?? [];
+        list.push(clean<UtangEntry>(row));
+        bySuki.set(row.sukiId, list);
+      }
+      return people.map((person) => {
+        const entries = bySuki.get(person.id) ?? [];
+        return { ...person, owedCentavos: owedBy(entries), leftCentavos: heldFor(entries), oldestAt: oldestUnpaidAt(entries) };
+      });
+    },
+
+    /** One customer's entries, newest first. Undone ones say why instead of showing twice. */
+    sukiHistory(sukiId: string) {
+      return db.all<{
+        id: string;
+        type: UtangType;
+        amountCentavos: number;
+        at: number;
+        saleId: string | null;
+        note: string | null;
+        undoneReason: string | null;
+        items: string | null;
+      }>(
+        `SELECT e.id, e.type, e.amountCentavos, e.at, e.saleId, e.note,
+           (SELECT r.reason FROM utang_entries r WHERE r.reversesId = e.id AND r.deletedAt IS NULL) AS undoneReason,
+           (SELECT group_concat(l.count || ' × ' || p.name || ' (' || l.label || ')', ', ')
+            FROM sale_lines l JOIN products p ON p.id = l.productId WHERE l.saleId = e.saleId) AS items
+         FROM utang_entries e WHERE e.sukiId = ? AND e.reversesId IS NULL AND e.deletedAt IS NULL
+         ORDER BY e.at DESC, e.seq DESC`,
+        [sukiId],
+      );
+    },
+
+    /** Utang from before the app: not a sale, and no stock changes. */
+    addOldUtang(sukiId: string, amountCentavos: number, note?: string): Promise<void> {
+      return write(async (tx) => {
+        assertWhole(amountCentavos, 'amountCentavos');
+        if (amountCentavos <= 0) throw new Error('Amount must be more than zero');
+        const [live] = await tx.all('SELECT 1 FROM suki WHERE id = ? AND deletedAt IS NULL', [sukiId]);
+        if (!live) throw new Error('This customer no longer exists');
+        await addEntry(tx, sukiId, 'charge', amountCentavos, { note });
+      });
+    },
+
+    renameSuki(sukiId: string, name: string): Promise<void> {
+      return write(async (tx) => {
+        if (!name.trim()) throw new Error('A name is needed');
+        await tx.run('UPDATE suki SET name = ?, updatedAt = ? WHERE id = ?', [name.trim(), now(), sukiId]);
+      });
+    },
+
     addSuki(name: string): Promise<string> {
       if (!name.trim()) throw new Error('A name is needed');
       return write((tx) => insert(tx, 'suki', { name: name.trim() }));
@@ -645,14 +715,19 @@ export async function openStore(db: Db, { newId, now }: Options) {
     payUtang(sukiId: string, amountCentavos: number): Promise<void> {
       return write(async (tx) => {
         const split = splitPayment(await utangOf(tx, sukiId), amountCentavos);
-        if (split.paymentCentavos > 0) await addEntry(tx, sukiId, 'payment', split.paymentCentavos);
-        if (split.depositCentavos > 0) await addEntry(tx, sukiId, 'deposit', split.depositCentavos);
+        const at = now();
+        const paid = split.paymentCentavos > 0;
+        if (paid) await addEntry(tx, sukiId, 'payment', split.paymentCentavos, { at });
+        if (split.depositCentavos > 0) {
+          await addEntry(tx, sukiId, 'deposit', split.depositCentavos, { at, note: paid ? EXTRA_NOTE : undefined });
+        }
       });
     },
 
     leaveMoney(sukiId: string, amountCentavos: number, note?: string): Promise<void> {
       return write(async (tx) => {
         assertWhole(amountCentavos, 'amountCentavos');
+        if (amountCentavos <= 0) throw new Error('Amount must be more than zero');
         await addEntry(tx, sukiId, 'deposit', amountCentavos, { note });
       });
     },
@@ -670,23 +745,36 @@ export async function openStore(db: Db, { newId, now }: Options) {
         const entries = await utangOf(tx, sukiId);
         assertCanWithdraw(entries, amountCentavos);
         if (splitPayment(entries, amountCentavos).depositCentavos > 0) throw new Error('More than the debt');
-        await addEntry(tx, sukiId, 'withdrawal', amountCentavos, { note: 'Used to pay debt' });
-        await addEntry(tx, sukiId, 'payment', amountCentavos, { note: 'From left money' });
+        const at = now();
+        await addEntry(tx, sukiId, 'withdrawal', amountCentavos, { at, note: USED_NOTE });
+        await addEntry(tx, sukiId, 'payment', amountCentavos, { at, note: FROM_LEFT_NOTE });
       });
     },
 
     /** For payments and left money. A sale's utang is undone with voidSale. */
     undoUtang(entryId: string, reason: string): Promise<void> {
       return write(async (tx) => {
-        const [row] = await tx.all<{ sukiId: string; saleId: string | null }>(
-          'SELECT sukiId, saleId FROM utang_entries WHERE id = ?',
+        const [row] = await tx.all<{ sukiId: string; saleId: string | null; at: number; seq: number; note: string | null }>(
+          'SELECT sukiId, saleId, at, seq, note FROM utang_entries WHERE id = ?',
           [entryId],
         );
         if (!row) throw new Error('That entry does not exist');
         if (row.saleId) throw new Error('Undo the sale itself');
+        // The two rows of one action were written one after the other.
+        const near = await tx.all<{ id: string; seq: number; note: string | null }>(
+          'SELECT id, seq, note FROM utang_entries WHERE sukiId = ? AND at = ? AND seq IN (?, ?) AND reversesId IS NULL',
+          [row.sukiId, row.at, row.seq - 1, row.seq + 1],
+        );
+        const second = (note: string | null) => note === EXTRA_NOTE || note === FROM_LEFT_NOTE;
+        const partner = near.find((other) =>
+          other.seq > row.seq
+            ? second(other.note) && (other.note === FROM_LEFT_NOTE) === (row.note === USED_NOTE)
+            : second(row.note) && (row.note === FROM_LEFT_NOTE) === (other.note === USED_NOTE),
+        );
+        const ids = partner ? [entryId, partner.id] : [entryId];
         const entries = await utangOf(tx, row.sukiId);
-        assertCanUndo(entries, entryId);
-        await insert(tx, 'utang_entries', reversalOf(entries, entryId, '', now(), reason));
+        assertCanUndo(entries, ...ids);
+        for (const id of ids) await insert(tx, 'utang_entries', reversalOf(entries, id, '', now(), reason));
       });
     },
   };

@@ -1,5 +1,19 @@
-import { ComingSoon } from '../../src/ui/ComingSoon';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
+
+import { useStore } from '../../src/db/StoreProvider';
+import { Screen } from '../../src/ui/Screen';
+import { UtangScreen } from '../../src/ui/UtangScreen';
 
 export default function Utang() {
-  return <ComingSoon title="Utang" step={7} />;
+  const { store, revision } = useStore();
+  const [visits, setVisits] = useState(0);
+  // Read again each time this tab is opened.
+  useFocusEffect(useCallback(() => setVisits((n) => n + 1), []));
+
+  return (
+    <Screen title="Utang">
+      <UtangScreen key={revision} store={store} refresh={visits} />
+    </Screen>
+  );
 }

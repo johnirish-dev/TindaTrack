@@ -189,7 +189,7 @@ export function SellScreen({ store, focusKey }: { store: Store; focusKey: number
       const below = stock.filter((p) => p.stock < 0 && lines.some((line) => line.productId === p.id)).map((p) => p.name);
       setSold({
         saleId,
-        title: payment === 'cash' ? `Change ${formatPeso(change)}` : `Utang saved for ${extra.suki!.name}`,
+        title: payment === 'cash' ? `Change ${formatPeso(change)}` : `Utang saved · ${formatPeso(total)}`,
         detail:
           `Sale of ${formatPeso(total)} saved.` +
           (below.length ? ` Please count: ${below.join(', ')} (the app shows less than zero).` : ''),
