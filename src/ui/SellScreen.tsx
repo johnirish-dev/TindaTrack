@@ -1,4 +1,5 @@
 /** Benta: build a sale by scanning, searching or tapping a button. */
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -15,6 +16,7 @@ import { QuickAdd } from './QuickAdd';
 import { RecentSales, UndoSale } from './RecentSales';
 import { BigButton } from './Sheet';
 import { SizeChooser, type SellUnit } from './SizeChooser';
+import { colors, digits, pressedStyle, radius, space, text } from './theme';
 
 export const SELLER = 'sellerName';
 
@@ -217,8 +219,15 @@ export function SellScreen({ store, focusKey }: { store: Store; focusKey: number
   ];
 
   const tile = (key: string, title: string, detail: string, onPress: () => void) => (
-    <Pressable key={key} accessibilityRole="button" style={styles.tile} onPress={onPress}>
-      <Text style={styles.tileText}>{title}</Text>
+    <Pressable
+      key={key}
+      accessibilityRole="button"
+      style={({ pressed }) => [styles.tile, pressed && pressedStyle]}
+      onPress={onPress}
+    >
+      <Text style={styles.tileText} numberOfLines={2}>
+        {title}
+      </Text>
       <Text style={styles.tileDetail}>{detail}</Text>
     </Pressable>
   );
@@ -233,15 +242,20 @@ export function SellScreen({ store, focusKey }: { store: Store; focusKey: number
         </View>
       )}
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Pressable accessibilityRole="button" style={styles.main}
+        <Pressable
+          accessibilityRole="button"
+          style={({ pressed }) => [styles.main, pressed && pressedStyle]}
           onPress={() => {
             setScanNote('');
             setCamera(true);
           }}
         >
+          <Ionicons name="barcode-outline" size={32} color={colors.paper} />
           <Text style={styles.mainText}>Scan</Text>
         </Pressable>
-        <BigButton plain label="Price check (no sale)" onPress={() => setChecking(true)} />
+        <Pressable accessibilityRole="button" style={styles.link} onPress={() => setChecking(true)}>
+          <Text style={styles.linkText}>Price check (no sale)</Text>
+        </Pressable>
         <TextInput
           style={styles.input}
           value={search}
@@ -254,6 +268,7 @@ export function SellScreen({ store, focusKey }: { store: Store; focusKey: number
           {results.map((p) => tile(p.productId, p.name, 'Add', () => pick(p.productId)))}
         </View>
         {!!message && <Text style={styles.warning}>{message}</Text>}
+        {cart.length === 0 && !wanted && <Text style={styles.empty}>Scan or tap an item to start a sale.</Text>}
 
         {cart.map((line) => (
           <View key={line.key} style={styles.line}>
@@ -269,7 +284,7 @@ export function SellScreen({ store, focusKey }: { store: Store; focusKey: number
               style={styles.step}
               onPress={() => keep(setCount(cartNow.current, line.key, line.count - 1))}
             >
-              <Text style={styles.mainText}>−</Text>
+              <Text style={styles.stepText}>−</Text>
             </Pressable>
             <Count line={line} onChange={(count) => keep(setCount(cartNow.current, line.key, count))} />
             <Pressable
@@ -278,7 +293,7 @@ export function SellScreen({ store, focusKey }: { store: Store; focusKey: number
               style={styles.step}
               onPress={() => keep(setCount(cartNow.current, line.key, line.count + 1))}
             >
-              <Text style={styles.mainText}>+</Text>
+              <Text style={styles.stepText}>+</Text>
             </Pressable>
           </View>
         ))}
@@ -312,26 +327,31 @@ export function SellScreen({ store, focusKey }: { store: Store; focusKey: number
         />
       </ScrollView>
 
+      {/* The counter: what to collect, then how it is paid. */}
+      <View style={styles.counter}>
+        <Text style={styles.counterTotal}>Total {formatPeso(cartTotal(cart))}</Text>
+        <Pressable
+          accessibilityRole="button"
+          style={({ pressed }) => [styles.counterButton, pressed && pressedStyle]}
+          onPress={cart.length > 0 ? clear : () => setHistory(true)}
+        >
+          <Text style={styles.counterButtonText}>{cart.length > 0 ? 'Clear' : 'Recent sales'}</Text>
+        </Pressable>
+      </View>
+
       {cart.length > 0 && (
         <View style={styles.pay}>
-          <View style={styles.grow}>
+          <View style={styles.exact}>
             <BigButton label="Exact" onPress={() => sell('cash', { cashCentavos: cartTotal(cartNow.current) })} />
           </View>
           <View style={styles.grow}>
-            <BigButton label="Cash" onPress={() => setPaying('cash')} />
+            <BigButton plain label="Cash" onPress={() => setPaying('cash')} />
           </View>
           <View style={styles.grow}>
-            <BigButton label="Utang" onPress={() => setPaying('utang')} />
+            <BigButton plain label="Utang" onPress={() => setPaying('utang')} />
           </View>
         </View>
       )}
-
-      <View style={styles.totalBar}>
-        <Text style={styles.total}>Total {formatPeso(cartTotal(cart))}</Text>
-        <Pressable accessibilityRole="button" style={styles.clear} onPress={cart.length > 0 ? clear : () => setHistory(true)}>
-          <Text style={styles.clearText}>{cart.length > 0 ? 'Clear' : 'Recent sales'}</Text>
-        </Pressable>
-      </View>
 
       {paying === 'cash' && (
         <CashSheet
@@ -394,26 +414,43 @@ export function SellScreen({ store, focusKey }: { store: Store; focusKey: number
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#fff' },
-  content: { gap: 10, paddingBottom: 16 },
-  main: { minHeight: 56, justifyContent: 'center', alignItems: 'center', backgroundColor: '#0b5d1e', borderRadius: 8 },
-  mainText: { color: '#fff', fontSize: 22, fontWeight: 'bold' },
-  input: { borderWidth: 2, borderColor: '#000', borderRadius: 8, padding: 12, fontSize: 18, color: '#000' },
-  line: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8, borderBottomWidth: 1, borderColor: '#bbb' },
+  screen: { flex: 1, backgroundColor: colors.paper },
+  content: { gap: space.m, paddingBottom: space.l },
+  main: { flexDirection: 'row', gap: space.m, minHeight: 68, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.green, borderRadius: radius.m },
+  mainText: { color: colors.paper, fontSize: 24, fontWeight: 'bold' },
+  link: { minHeight: 48, justifyContent: 'center', alignSelf: 'center', paddingHorizontal: space.l },
+  linkText: { color: colors.green, fontSize: text.body, fontWeight: 'bold', textDecorationLine: 'underline' },
+  input: { borderWidth: 1.5, borderColor: colors.field, borderRadius: radius.s, padding: space.m, fontSize: 18, color: colors.ink },
+  empty: { fontSize: text.body, color: colors.muted, textAlign: 'center', paddingVertical: space.s },
+  line: { flexDirection: 'row', alignItems: 'center', gap: space.s, paddingVertical: space.m, borderBottomWidth: 1, borderColor: colors.line },
   grow: { flex: 1 },
-  name: { fontSize: 19, fontWeight: 'bold', color: '#000' },
-  note: { fontSize: 16, color: '#333' },
-  step: { width: 52, height: 52, justifyContent: 'center', alignItems: 'center', backgroundColor: '#0b5d1e', borderRadius: 8 },
-  count: { width: 64, borderWidth: 2, borderColor: '#000', borderRadius: 8, textAlign: 'center', fontSize: 20, color: '#000' },
-  tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  tile: { width: '48%', minHeight: 64, justifyContent: 'center', padding: 8, borderWidth: 2, borderColor: '#0b5d1e', borderRadius: 8 },
-  tileText: { fontSize: 17, fontWeight: 'bold', color: '#000' },
-  tileDetail: { fontSize: 15, color: '#0b5d1e' },
-  warning: { fontSize: 18, fontWeight: 'bold', color: '#b00020' },
-  sold: { gap: 6, padding: 10, marginBottom: 8, borderWidth: 3, borderColor: '#0b5d1e', borderRadius: 8 },
-  pay: { flexDirection: 'row', gap: 8, paddingTop: 8 },
-  totalBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 10, borderTopWidth: 2, borderColor: '#000' },
-  total: { fontSize: 28, fontWeight: 'bold', color: '#000' },
-  clear: { minHeight: 52, justifyContent: 'center', alignItems: 'center', borderWidth: 2, borderColor: '#0b5d1e', borderRadius: 8, paddingHorizontal: 20 },
-  clearText: { color: '#0b5d1e', fontSize: 18, fontWeight: 'bold' },
+  name: { fontSize: 19, fontWeight: 'bold', color: colors.ink },
+  note: { fontSize: text.body, color: colors.muted, ...digits },
+  step: { width: 52, height: 52, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.tint, borderRadius: 26 },
+  stepText: { color: colors.greenDeep, fontSize: 26, fontWeight: 'bold' },
+  count: { width: 60, borderBottomWidth: 2, borderColor: colors.field, textAlign: 'center', fontSize: 22, fontWeight: 'bold', color: colors.ink },
+  tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: space.s },
+  tile: { width: '48%', flexGrow: 1, minHeight: 76, justifyContent: 'space-between', gap: space.xs, padding: space.m, backgroundColor: colors.tint, borderRadius: radius.m },
+  tileText: { fontSize: text.body, fontWeight: 'bold', color: colors.ink },
+  tileDetail: { fontSize: text.body, fontWeight: 'bold', color: colors.green, ...digits },
+  warning: { fontSize: 18, fontWeight: 'bold', color: colors.danger },
+  sold: { gap: space.s, padding: space.m, marginBottom: space.s, backgroundColor: colors.tint, borderRadius: radius.m },
+  total: { fontSize: text.money, fontWeight: 'bold', color: colors.greenDeep, ...digits },
+  counter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space.m,
+    marginHorizontal: -space.l,
+    paddingHorizontal: space.l,
+    paddingVertical: space.m,
+    backgroundColor: colors.greenDeep,
+  },
+  counterTotal: { flex: 1, fontSize: text.money, fontWeight: 'bold', color: colors.paper, ...digits },
+  counterButton: { minHeight: 48, justifyContent: 'center', borderWidth: 2, borderColor: colors.paper, borderRadius: radius.s, paddingHorizontal: space.l },
+  counterButtonText: { color: colors.paper, fontSize: text.body, fontWeight: 'bold' },
+  pay: { flexDirection: 'row', gap: space.s, paddingVertical: space.s },
+  exact: { flex: 1.4 },
+  clear: { minHeight: 52, justifyContent: 'center', alignItems: 'center', borderWidth: 2, borderColor: colors.green, borderRadius: radius.s, paddingHorizontal: 20 },
+  clearText: { color: colors.green, fontSize: 18, fontWeight: 'bold' },
 });

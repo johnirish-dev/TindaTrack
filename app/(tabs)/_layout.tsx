@@ -1,11 +1,18 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Tabs } from 'expo-router/js-tabs';
+import type { ComponentProps } from 'react';
 
-const TABS = [
-  { name: 'index', title: 'Benta' },
-  { name: 'paninda', title: 'Paninda' },
-  { name: 'utang', title: 'Utang' },
-  { name: 'today', title: 'Today' },
-  { name: 'more', title: 'More' },
+import { colors } from '../../src/ui/theme';
+
+type Icon = ComponentProps<typeof Ionicons>['name'];
+
+/** Filled when open, outlined otherwise, so colour is not the only sign. */
+const TABS: { name: string; title: string; open: Icon; closed: Icon }[] = [
+  { name: 'index', title: 'Benta', open: 'cart', closed: 'cart-outline' },
+  { name: 'paninda', title: 'Paninda', open: 'cube', closed: 'cube-outline' },
+  { name: 'utang', title: 'Utang', open: 'book', closed: 'book-outline' },
+  { name: 'today', title: 'Today', open: 'stats-chart', closed: 'stats-chart-outline' },
+  { name: 'more', title: 'More', open: 'menu', closed: 'menu-outline' },
 ];
 
 export default function TabLayout() {
@@ -13,16 +20,22 @@ export default function TabLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: '#0b5d1e',
-        tabBarInactiveTintColor: '#333',
-        // Words only for now: no icon library.
-        tabBarIconStyle: { display: 'none' },
-        tabBarLabelStyle: { fontSize: 15, fontWeight: 'bold' },
-        tabBarItemStyle: { justifyContent: 'center' },
+        tabBarActiveTintColor: colors.green,
+        tabBarInactiveTintColor: colors.muted,
+        tabBarLabelStyle: { fontSize: 13, fontWeight: 'bold' },
       }}
     >
-      {TABS.map(({ name, title }) => (
-        <Tabs.Screen key={name} name={name} options={{ title }} />
+      {TABS.map(({ name, title, open, closed }) => (
+        <Tabs.Screen
+          key={name}
+          name={name}
+          options={{
+            title,
+            tabBarIcon: ({ focused }) => (
+              <Ionicons name={focused ? open : closed} size={26} color={focused ? colors.green : colors.muted} />
+            ),
+          }}
+        />
       ))}
     </Tabs>
   );

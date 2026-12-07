@@ -3,13 +3,20 @@ import type { ReactNode } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { colors, pressedStyle, radius, space } from './theme';
+
 export function BigButton(props: { label: string; onPress: () => void; plain?: boolean; disabled?: boolean }) {
   return (
     <Pressable
       accessibilityRole="button"
       disabled={props.disabled}
       accessibilityState={{ disabled: props.disabled }}
-      style={[styles.button, props.plain && styles.plain, props.disabled && styles.off]}
+      style={({ pressed }) => [
+        styles.button,
+        props.plain && styles.plain,
+        props.disabled && styles.off,
+        pressed && pressedStyle,
+      ]}
       onPress={props.onPress}
     >
       <Text style={[styles.text, props.plain && styles.plainText]}>{props.label}</Text>
@@ -31,12 +38,19 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#fff' },
-  content: { padding: 16, gap: 12 },
-  title: { fontSize: 26, fontWeight: 'bold', color: '#000' },
-  button: { minHeight: 56, justifyContent: 'center', alignItems: 'center', backgroundColor: '#0b5d1e', borderRadius: 8, paddingHorizontal: 16 },
-  plain: { backgroundColor: '#fff', borderWidth: 2, borderColor: '#0b5d1e' },
+  screen: { flex: 1, backgroundColor: colors.paper },
+  content: { padding: space.l, gap: space.m },
+  title: { fontSize: 26, fontWeight: 'bold', color: colors.ink },
+  button: {
+    minHeight: 56,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: colors.green,
+    borderRadius: radius.s,
+    paddingHorizontal: space.l,
+  },
+  plain: { backgroundColor: colors.paper, borderWidth: 2, borderColor: colors.green },
   off: { opacity: 0.4 },
-  text: { color: '#fff', fontSize: 19, fontWeight: 'bold', textAlign: 'center' },
-  plainText: { color: '#0b5d1e' },
+  text: { color: colors.paper, fontSize: 19, fontWeight: 'bold', textAlign: 'center' },
+  plainText: { color: colors.green },
 });
