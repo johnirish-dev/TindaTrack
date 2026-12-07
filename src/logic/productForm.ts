@@ -136,6 +136,8 @@ export function toProduct(form: ProductForm): NewProduct {
   const cost = typedCost(form);
 
   return {
+    // With stock, the cost goes in with it; without, it is kept on its own.
+    cost: stock ? undefined : (cost ?? undefined),
     name,
     category: form.category.trim() || 'Other',
     baseUnit: form.baseUnit,

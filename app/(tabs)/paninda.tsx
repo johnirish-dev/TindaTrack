@@ -81,6 +81,7 @@ export default function Paninda() {
               <Text style={[styles.detail, item.stock <= 0 && styles.out]}>
                 {item.stock < 0 ? 'Please count' : item.stock === 0 ? 'Out of stock' : formatStock(item.stock, item.baseUnit)}
               </Text>
+              {!item.hasCost && <Text style={[styles.detail, styles.out]}>No cost yet</Text>}
             </View>
           </Pressable>
         )}

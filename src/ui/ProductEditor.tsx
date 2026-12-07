@@ -20,6 +20,7 @@ import {
 } from '../logic/productForm';
 import { BarcodeScanner } from './BarcodeScanner';
 import { confirm } from './confirm';
+import { sellingText } from './sellingText';
 
 const LOOSE_SIZES = [
   ['1/4 kilo', '0.25'],
@@ -103,6 +104,15 @@ export function ProductEditor({ store, productId, onDone }: Props) {
 
   const say = (error: unknown) => setMessage(error instanceof Error ? error.message : String(error));
 
+  const [selling, setSelling] = useState('');
+  useEffect(() => {
+    if (!productId) return;
+    store.outlook().then((all) => {
+      const found = all.find((p) => p.id === productId);
+      if (found) setSelling(sellingText(found));
+    }, say);
+  }, [store, productId]);
+
   useEffect(() => {
     store.listProducts().then((all) => setCategories([...new Set(all.map((p) => p.category))].sort()), say);
     if (!productId) return;
@@ -139,6 +149,8 @@ export function ProductEditor({ store, productId, onDone }: Props) {
     setBusy(true);
     try {
       const product = toProduct(form!);
+      // Without a cost there is no profit figure, so a new product needs one.
+      if (!productId && !typedCost(form!)) throw new Error('Enter the cost: amount paid and for how many');
       const question = oddAmount(product);
       if (question && !(await confirm('Check the amount', question, 'Yes, save'))) return setBusy(false);
       if (productId) await store.updateProduct(productId, product);
@@ -158,6 +170,7 @@ export function ProductEditor({ store, productId, onDone }: Props) {
 
   return (
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      {!!selling && <Text style={styles.note}>{selling}</Text>}
       <Field label="Name" value={form.name} onChange={(name) => change({ name })} />
       <Field label="Category" value={form.category} onChange={(category) => change({ category })} />
       <View style={styles.row}>
@@ -179,7 +192,9 @@ export function ProductEditor({ store, productId, onDone }: Props) {
         </View>
       )}
 
-      <Text style={styles.heading}>{productId ? 'Price calculator only (not saved)' : 'Cost (optional)'}</Text>
+      <Text style={styles.heading}>
+        {!productId ? 'Cost' : saved?.inventory.costKnown ? 'Price calculator only (not saved)' : 'Cost (not set yet)'}
+      </Text>
       <Field label="Total amount paid" value={form.paid} onChange={(paid) => change({ paid })} keyboard="decimal-pad" />
       <Field
         label={loose ? 'For how many kilos' : 'For how many pieces'}

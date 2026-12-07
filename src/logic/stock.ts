@@ -9,6 +9,8 @@ export type Movement = Undoable & {
   qty: number;
   /** What this stock cost in total: restocks, and opening stock counted in. */
   paidCentavos?: number;
+  /** What was counted. On a cost-only entry (qty 0): how much paidCentavos bought. */
+  countedQty?: number;
   /** Order of saving, used when two changes have the same time. */
   seq?: number;
 };
@@ -49,6 +51,19 @@ export function costOf(inventory: Inventory, qty: number): number {
 export function applyMovement(before: Inventory, movement: Movement): Inventory {
   const qty = before.qty + movement.qty;
   let { valueCentavos, unitCentavos, unitQty, costKnown } = before;
+
+  // A cost typed in for a product that had none: no stock moves. It never
+  // replaces a cost that is already known.
+  if (movement.qty === 0 && movement.paidCentavos != null && movement.countedQty) {
+    if (costKnown) return before;
+    return {
+      qty,
+      valueCentavos: qty > 0 ? divideRounded(movement.paidCentavos * qty, movement.countedQty) : 0,
+      unitCentavos: movement.paidCentavos,
+      unitQty: movement.countedQty,
+      costKnown: true,
+    };
+  }
 
   // Opening stock is a count that carries its cost, so it is treated like a restock.
   if (movement.type === 'restock' || (movement.qty > 0 && movement.paidCentavos != null)) {

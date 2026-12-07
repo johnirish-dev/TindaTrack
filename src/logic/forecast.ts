@@ -5,6 +5,14 @@ import { activeEntries } from './undo';
 export const WINDOW_DAYS = 14;
 export const MIN_HISTORY_DAYS = 7;
 
+export const SOON_DAYS = 3;
+
+/** Needs buying: 3 days or less, or for new items at the low-stock number. */
+export function runningOut(f: Forecast, lowStockQty: number): boolean {
+  if (f.enoughData) return f.daysLeft !== null && f.daysLeft <= SOON_DAYS;
+  return lowStockQty > 0 && f.stock <= lowStockQty;
+}
+
 /** The store counts as open on any day with at least one sale of anything. */
 export function openDays(allMovements: Movement[]): Set<string> {
   return new Set(

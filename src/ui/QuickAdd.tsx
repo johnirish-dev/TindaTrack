@@ -21,6 +21,8 @@ export function QuickAdd({ store, barcode, onDone, noStock }: Props) {
   const [name, setName] = useState('');
   const [price, setPrice] = useState('');
   const [stock, setStock] = useState('');
+  const [paid, setPaid] = useState('');
+  const [paidFor, setPaidFor] = useState('');
   const [baseUnit, setBaseUnit] = useState<BaseUnit>('piece');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -30,7 +32,7 @@ export function QuickAdd({ store, barcode, onDone, noStock }: Props) {
     setBusy(true);
     try {
       const form = emptyForm(baseUnit);
-      const product = toProduct({ ...form, name, stock, sizes: [{ ...form.sizes[0], price, barcode }] });
+      const product = toProduct({ ...form, name, stock, paid, paidFor, sizes: [{ ...form.sizes[0], price, barcode }] });
       const question = oddAmount(product);
       if (question && !(await confirm('Check the amount', question, 'Yes, save'))) return setBusy(false);
       onDone(await store.addProduct(product));
@@ -76,6 +78,8 @@ export function QuickAdd({ store, barcode, onDone, noStock }: Props) {
       ))}
       {field(loose ? 'Price for 1 kilo' : 'Price', price, setPrice, true)}
       {!noStock && field(loose ? 'Stock now (kilo, optional)' : 'Stock now (pieces, optional)', stock, setStock, true)}
+      {!noStock && field('Total amount paid (optional)', paid, setPaid, true)}
+      {!noStock && field(loose ? 'For how many kilos' : 'For how many pieces', paidFor, setPaidFor, true)}
       {!!message && <Text style={styles.warning}>{message}</Text>}
       <Pressable accessibilityRole="button" style={styles.save} disabled={busy} onPress={save}>
         <Text style={styles.chosenText}>Save</Text>

@@ -9,6 +9,12 @@ export function manilaDay(at: number): string {
   return new Date(at + MANILA_OFFSET_MS).toISOString().slice(0, 10);
 }
 
+/** The first moment of a Manila day, and of the next one. */
+export function dayBounds(day: string): [number, number] {
+  const start = Date.parse(`${day}T00:00:00Z`) - MANILA_OFFSET_MS;
+  return [start, start + DAY_MS];
+}
+
 export function addDays(day: string, count: number): string {
   return new Date(Date.parse(`${day}T00:00:00Z`) + count * DAY_MS).toISOString().slice(0, 10);
 }
