@@ -1,10 +1,12 @@
 // Temporary screen for checking the demo data on the phone.
 import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { useStore } from '../src/db/StoreProvider';
 import { clearDemo, loadDemo } from '../src/demo/phone';
 import { summarize } from '../src/demo/summary';
+import { Text } from '../src/ui/Text';
+import { colors, height, radius } from '../src/ui/theme';
 
 type Summary = Awaited<ReturnType<typeof summarize>>;
 
@@ -67,11 +69,11 @@ export default function Demo() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#fff' },
+  screen: { flex: 1, backgroundColor: colors.background },
   content: { padding: 16, gap: 10 },
-  button: { minHeight: 56, justifyContent: 'center', alignItems: 'center', backgroundColor: '#0b5d1e', borderRadius: 8 },
+  button: { minHeight: height.main, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.green, borderRadius: radius.s },
   off: { opacity: 0.5 },
-  buttonText: { color: '#fff', fontSize: 18, fontWeight: 'bold' },
-  heading: { fontSize: 22, fontWeight: 'bold', color: '#000', marginTop: 8 },
-  text: { fontSize: 18, color: '#000' },
+  buttonText: { color: colors.paper, fontSize: 18, fontWeight: 'bold' },
+  heading: { fontSize: 22, fontWeight: 'bold', color: colors.ink, marginTop: 8 },
+  text: { fontSize: 18, color: colors.ink },
 });

@@ -1,11 +1,13 @@
 /** Scan to see a price and the stock, without selling anything. */
 import { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 
 import type { Store } from '../db/store';
 import { formatPeso } from '../logic/money';
 import { formatStock } from '../logic/quantity';
 import { BarcodeScanner } from './BarcodeScanner';
+import { Text } from './Text';
+import { colors, radius } from './theme';
 
 type Item = { key: string; name: string; sizes: string; stock: string; short: boolean };
 
@@ -53,8 +55,8 @@ export function PriceCheck({ store, onClose }: { store: Store; onClose: () => vo
 
 const styles = StyleSheet.create({
   list: { maxHeight: 220 },
-  item: { paddingVertical: 8, borderBottomWidth: 1, borderColor: '#bbb' },
-  name: { fontSize: 20, fontWeight: 'bold', color: '#000' },
-  text: { fontSize: 18, color: '#000' },
-  warning: { color: '#b00020', fontWeight: 'bold' },
+  item: { padding: 14, backgroundColor: colors.paper, borderRadius: radius.m },
+  name: { fontSize: 16, fontWeight: 'bold', color: colors.ink },
+  text: { fontSize: 16, color: colors.ink },
+  warning: { color: colors.danger, fontWeight: 'bold' },
 });

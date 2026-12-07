@@ -32,7 +32,7 @@ beforeEach(async () => {
 });
 
 async function scan() {
-  await fireEvent.press(screen.getByText('Scan'));
+  await fireEvent.press(screen.getByLabelText('Scan'));
   const read = { data: CODE, type: 'ean13' };
   await act(async () => showToCamera(read));
   await act(async () => showToCamera(read));
@@ -76,7 +76,7 @@ test('quick add of loose goods asks for the kilo price', async () => {
 test('a second barcode in view is ignored', async () => {
   const unknown = jest.fn();
   await render(<ScanToProduct store={store} onKnown={jest.fn()} onUnknown={unknown} />);
-  await fireEvent.press(screen.getByText('Scan'));
+  await fireEvent.press(screen.getByLabelText('Scan'));
   const camera = showToCamera;
   await act(async () => {
     for (const data of [CODE, CODE, '9780306406157', '9780306406157']) camera({ data, type: 'ean13' });
@@ -88,7 +88,7 @@ test('a second barcode in view is ignored', async () => {
 test('after the camera is refused for good, it offers Settings', async () => {
   mockPermission = { granted: false, canAskAgain: false };
   await render(<ScanToProduct store={store} onKnown={jest.fn()} onUnknown={jest.fn()} />);
-  await fireEvent.press(screen.getByText('Scan'));
+  await fireEvent.press(screen.getByLabelText('Scan'));
   expect(screen.getByText('Open settings')).toBeTruthy();
   expect(screen.queryByText('Allow camera')).toBeNull();
 });

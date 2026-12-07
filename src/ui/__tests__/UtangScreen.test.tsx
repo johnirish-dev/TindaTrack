@@ -40,10 +40,10 @@ test('says what happens to the extra before saving a payment', async () => {
   await fireEvent.press(await screen.findByText('Demo Suki'));
   await fireEvent.press(await screen.findByText('Pay'));
   await fireEvent.changeText(screen.getByLabelText('Amount'), '20');
-  expect(screen.getByText('₱2.00 will be kept as left money')).toBeTruthy();
+  expect(screen.getByText('₱2 will be kept as left money')).toBeTruthy();
   await fireEvent.press(screen.getByText('Save'));
 
-  expect(await screen.findByText('Owes ₱0.00')).toBeTruthy();
+  expect(await screen.findByLabelText('Owes ₱0')).toBeTruthy();
   expect(await person()).toMatchObject({ owedCentavos: 0, leftCentavos: 200 });
 });
 
@@ -63,10 +63,10 @@ test('undoing a sale returns the stock and leaves the Benta sale alone', async (
 test('adding a name that is already listed opens it instead', async () => {
   await render(<UtangScreen store={store} />);
   await screen.findByText('Demo Suki');
-  await fireEvent.press(screen.getByText('+ Add customer'));
+  await fireEvent.press(screen.getByText('Add customer'));
   await fireEvent.changeText(screen.getByLabelText('Customer name'), 'demo suki');
   await fireEvent.press(screen.getByText('Save'));
-  expect(await screen.findByText('Owes ₱18.00')).toBeTruthy();
+  expect(await screen.findByLabelText('Owes ₱18')).toBeTruthy();
   expect(await store.listBalances()).toHaveLength(1);
 });
 
@@ -79,7 +79,7 @@ test("a debt is settled before a customer can be erased", async () => {
   expect(screen.getByText("Settle first: they must owe nothing and have no left money.")).toBeTruthy();
 
   await fireEvent.press(screen.getByText("Mark as paid"));
-  expect(await screen.findByText("Owes ₱0.00")).toBeTruthy();
+  expect(await screen.findByLabelText("Owes ₱0")).toBeTruthy();
   await fireEvent.press(screen.getByText("Erase customer"));
   expect(await screen.findByText(/^Erased\. Delete old backup files/)).toBeTruthy();
   expect(forget).toHaveBeenCalled();

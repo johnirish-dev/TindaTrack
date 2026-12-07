@@ -1,9 +1,11 @@
 /** The copies made before restores, to choose which to go back to. */
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import type { Backup } from '../db/backup';
 import { manilaDay } from '../logic/time';
 import { BigButton, Sheet } from './Sheet';
+import { Text } from './Text';
+import { colors, radius } from './theme';
 
 const clock = (at: number) => new Date(at + 8 * 60 * 60 * 1000).toISOString().slice(11, 16);
 
@@ -29,7 +31,7 @@ export function EarlierCopies(props: { copies: Backup[]; onPick: (copy: Backup) 
 }
 
 const styles = StyleSheet.create({
-  item: { gap: 6, borderBottomWidth: 1, borderColor: '#bbb', paddingBottom: 10 },
-  name: { fontSize: 20, fontWeight: 'bold', color: '#000' },
-  text: { fontSize: 17, color: '#333' },
+  item: { gap: 6, padding: 14, backgroundColor: colors.paper, borderRadius: radius.m },
+  name: { fontSize: 16, fontWeight: 'bold', color: colors.ink },
+  text: { fontSize: 16, color: colors.muted },
 });

@@ -12,7 +12,7 @@ export default function Benta() {
   useFocusEffect(useCallback(() => setFocused((times) => times + 1), []));
 
   return (
-    <Screen title="Benta">
+    <Screen>
       <SellScreen key={revision} store={store} focusKey={focused} />
     </Screen>
   );

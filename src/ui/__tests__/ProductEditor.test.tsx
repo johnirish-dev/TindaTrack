@@ -72,7 +72,7 @@ test('changes the price of a saved product', async () => {
   await render(<ProductEditor store={store} productId={productId} onDone={done} />);
 
   expect(await screen.findByDisplayValue('Bigas')).toBeTruthy();
-  expect(screen.getByText('Cost: ₱50.00 per kilo')).toBeTruthy();
+  expect(screen.getByText('Cost: ₱50 per kilo')).toBeTruthy();
   // It already has stock history, so piece/kilo cannot be switched.
   expect(screen.queryByText('Per piece')).toBeNull();
   expect(screen.getByText('Price calculator only (not saved)')).toBeTruthy();

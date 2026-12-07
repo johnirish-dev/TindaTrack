@@ -3,9 +3,11 @@
  * works on the demo file; otherwise on the real one.
  */
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { openPhoneStore } from './expo';
+import { Text } from '../ui/Text';
+import { colors } from '../ui/theme';
 
 export const REAL_FILE = 'tindatrack.db';
 export const DEMO_FILE = 'demo.db';
@@ -86,6 +88,6 @@ export function useStore(): Shared {
 }
 
 const styles = StyleSheet.create({
-  waiting: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24, backgroundColor: '#fff' },
-  text: { fontSize: 20, color: '#000', textAlign: 'center' },
+  waiting: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24, backgroundColor: colors.paper },
+  text: { fontSize: 20, color: colors.ink, textAlign: 'center' },
 });

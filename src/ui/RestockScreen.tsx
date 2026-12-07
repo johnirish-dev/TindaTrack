@@ -1,6 +1,6 @@
 /** Record what was bought: packs and the total paid. Stock and cost update. */
 import { useEffect, useRef, useState } from 'react';
-import { Modal, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Modal, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { RESTOCK_DRAFT, type Store } from '../db/store';
@@ -12,6 +12,8 @@ import { PriceSuggestions } from './PriceSuggestions';
 import { QuickAdd } from './QuickAdd';
 import { RecentRestocks } from './RecentRestocks';
 import { BigButton, Sheet } from './Sheet';
+import { Text, TextInput } from './Text';
+import { colors, radius } from './theme';
 
 type Line = {
   key: string;
@@ -203,7 +205,7 @@ export function RestockScreen({ store, onDone }: { store: Store; onDone: () => v
           style={styles.input}
           value={draft.place}
           placeholder="Where did you buy? (optional)"
-          placeholderTextColor="#555"
+          placeholderTextColor={colors.muted}
           onChangeText={(place) => keep({ ...draft, place })}
         />
         {!!message && <Text style={styles.warning}>{message}</Text>}
@@ -266,13 +268,13 @@ function PackChooser(props: { store: Store; productId: string; onPick: (unitId: 
         <BigButton key={unit.id} label={`${unit.label} · ${formatStock(unit.baseQty, product.baseUnit)}`} onPress={() => props.onPick(unit.id)} />
       ))}
       <Text style={styles.text}>Not listed? Add the pack you bought:</Text>
-      <TextInput accessibilityLabel="New pack name" style={styles.input} value={label} placeholder="Name, such as box 12" placeholderTextColor="#555" onChangeText={setLabel} />
+      <TextInput accessibilityLabel="New pack name" style={styles.input} value={label} placeholder="Name, such as box 12" placeholderTextColor={colors.muted} onChangeText={setLabel} />
       <TextInput
         accessibilityLabel={product.baseUnit === 'gram' ? 'Kilos in the pack' : 'Pieces in the pack'}
         style={styles.input}
         value={amount}
         placeholder={product.baseUnit === 'gram' ? 'Kilos in the pack' : 'Pieces in the pack'}
-        placeholderTextColor="#555"
+        placeholderTextColor={colors.muted}
         keyboardType="decimal-pad"
         onChangeText={setAmount}
       />
@@ -284,16 +286,16 @@ function PackChooser(props: { store: Store; productId: string; onPick: (unitId: 
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#fff' },
+  screen: { flex: 1, backgroundColor: colors.background },
   content: { gap: 12, paddingBottom: 16 },
-  title: { fontSize: 24, fontWeight: 'bold', color: '#000' },
-  card: { gap: 8, borderWidth: 1, borderColor: '#888', borderRadius: 8, padding: 10 },
+  title: { fontSize: 22, fontWeight: 'bold', color: colors.ink },
+  card: { gap: 8, backgroundColor: colors.paper, borderRadius: radius.m, padding: 10 },
   row: { flexDirection: 'row', gap: 8 },
   grow: { flex: 1, gap: 4 },
-  name: { fontSize: 20, fontWeight: 'bold', color: '#000' },
-  text: { fontSize: 17, color: '#000' },
-  input: { borderWidth: 2, borderColor: '#000', borderRadius: 8, padding: 10, fontSize: 19, color: '#000' },
-  warning: { fontSize: 18, fontWeight: 'bold', color: '#b00020' },
-  bar: { gap: 8, paddingVertical: 8, borderTopWidth: 2, borderColor: '#000' },
-  total: { fontSize: 24, fontWeight: 'bold', color: '#000' },
+  name: { fontSize: 16, fontWeight: 'bold', color: colors.ink },
+  text: { fontSize: 16, color: colors.ink },
+  input: { borderWidth: 1.5, borderColor: colors.field, backgroundColor: colors.paper, borderRadius: radius.s, padding: 10, fontSize: 16, color: colors.ink },
+  warning: { fontSize: 16, fontWeight: 'bold', color: colors.danger },
+  bar: { gap: 8, paddingVertical: 8, borderTopWidth: 2, borderColor: colors.ink },
+  total: { fontSize: 18, fontWeight: 'bold', color: colors.ink },
 });

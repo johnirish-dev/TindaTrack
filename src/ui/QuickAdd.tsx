@@ -3,11 +3,13 @@
  * Everything else can be filled in later by editing the product.
  */
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput } from 'react-native';
+import { Pressable, ScrollView, StyleSheet } from 'react-native';
 
 import type { Store } from '../db/store';
 import { emptyForm, oddAmount, toProduct, type BaseUnit } from '../logic/productForm';
 import { confirm } from './confirm';
+import { Text, TextInput } from './Text';
+import { colors, height, radius } from './theme';
 
 type Props = {
   store: Store;
@@ -90,12 +92,12 @@ export function QuickAdd({ store, barcode, onDone, noStock }: Props) {
 
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 10, paddingBottom: 48 },
-  label: { fontSize: 18, color: '#000' },
-  input: { borderWidth: 2, borderColor: '#000', borderRadius: 8, padding: 12, fontSize: 20, color: '#000' },
-  choice: { minHeight: 52, justifyContent: 'center', alignItems: 'center', borderWidth: 2, borderColor: '#0b5d1e', borderRadius: 8 },
-  chosen: { backgroundColor: '#0b5d1e' },
-  choiceText: { fontSize: 18, fontWeight: 'bold', color: '#0b5d1e' },
-  chosenText: { color: '#fff', fontSize: 18, fontWeight: 'bold' },
-  warning: { fontSize: 18, fontWeight: 'bold', color: '#b00020' },
-  save: { minHeight: 56, justifyContent: 'center', alignItems: 'center', backgroundColor: '#0b5d1e', borderRadius: 8 },
+  label: { fontSize: 16, color: colors.ink },
+  input: { borderWidth: 1.5, borderColor: colors.field, backgroundColor: colors.paper, borderRadius: radius.s, padding: 12, fontSize: 16, color: colors.ink },
+  choice: { minHeight: height.other, justifyContent: 'center', alignItems: 'center', borderWidth: 2, borderColor: colors.green, borderRadius: radius.s },
+  chosen: { backgroundColor: colors.green },
+  choiceText: { fontSize: 16, fontWeight: 'bold', color: colors.green },
+  chosenText: { color: colors.paper, fontSize: 16, fontWeight: 'bold' },
+  warning: { fontSize: 16, fontWeight: 'bold', color: colors.danger },
+  save: { minHeight: height.main, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.green, borderRadius: radius.s },
 });

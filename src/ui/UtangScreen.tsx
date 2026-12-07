@@ -1,12 +1,16 @@
 /** Who owes what. Tap a name for the history, payments and left money. */
 import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import type { Store } from '../db/store';
 import { formatPeso } from '../logic/money';
 import { sortByDebt } from '../logic/utang';
+import { cards } from './cards';
+import { Header, HeaderAction } from './Header';
 import { BigButton, Sheet } from './Sheet';
 import { SukiSheet } from './SukiSheet';
+import { Text, TextInput } from './Text';
+import { space } from './theme';
 
 type Person = Awaited<ReturnType<Store['listBalances']>>[number];
 
@@ -66,42 +70,51 @@ export function UtangScreen({ store, refresh = 0, forgetCopies }: Props) {
 
   return (
     <View style={styles.screen}>
+      <Header title="Utang">
+        <HeaderAction icon="person-add-outline" label="Add customer" onPress={() => setAdding(true)} />
+      </Header>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text style={styles.total}>Total utang {formatPeso(owed)}</Text>
-        {left > 0 && <Text style={styles.detail}>Left money you are keeping {formatPeso(left)}</Text>}
-        <BigButton label="+ Add customer" onPress={() => setAdding(true)} />
-        <TextInput
-          style={styles.input}
-          value={search}
-          onChangeText={setSearch}
-          placeholder="Search name"
-          placeholderTextColor="#555"
-          autoCorrect={false}
-        />
+        <View style={[cards.card, cards.hero]}>
+          <Text style={cards.sub}>Total utang</Text>
+          <Text style={cards.money}>{formatPeso(owed)}</Text>
+          {left > 0 && <Text style={cards.sub}>Left money you are keeping {formatPeso(left)}</Text>}
+        </View>
+        <TextInput style={cards.field} value={search} onChangeText={setSearch} placeholder="Search name" autoCorrect={false} />
         <View style={styles.pair}>
-          <View style={styles.half}>
+          <View style={cards.grow}>
             <BigButton plain={by !== 'biggest'} label="Biggest" onPress={() => setBy('biggest')} />
           </View>
-          <View style={styles.half}>
+          <View style={cards.grow}>
             <BigButton plain={by !== 'oldest'} label="Oldest" onPress={() => setBy('oldest')} />
           </View>
         </View>
-        {!!message && <Text style={styles.warning}>{message}</Text>}
-        {people?.length === 0 && <Text style={styles.detail}>No customers yet</Text>}
-        {shown.map((p) => (
-          <Pressable key={p.id} accessibilityRole="button" style={styles.row} onPress={() => setOpen(p.id)}>
-            <Text style={[styles.name, styles.half]}>{p.name}</Text>
-            <View style={styles.right}>
-              <Text style={styles.name}>{p.owedCentavos > 0 ? formatPeso(p.owedCentavos) : 'No utang'}</Text>
-              {p.leftCentavos > 0 && <Text style={styles.detail}>left {formatPeso(p.leftCentavos)}</Text>}
-            </View>
-          </Pressable>
-        ))}
+        {!!message && <Text style={cards.warning}>{message}</Text>}
+        {people?.length === 0 && <Text style={cards.sub}>No customers yet</Text>}
+        {shown.length > 0 && (
+          <View style={cards.card}>
+            {shown.map((p, index) => (
+              <Pressable
+                key={p.id}
+                accessibilityRole="button"
+                style={[cards.row, index > 0 && cards.divide]}
+                onPress={() => setOpen(p.id)}
+              >
+                <Text style={[cards.name, cards.grow]}>{p.name}</Text>
+                <View style={cards.right}>
+                  <Text style={p.owedCentavos > 0 ? cards.name : cards.sub}>
+                    {p.owedCentavos > 0 ? formatPeso(p.owedCentavos) : 'No utang'}
+                  </Text>
+                  {p.leftCentavos > 0 && <Text style={cards.sub}>left {formatPeso(p.leftCentavos)}</Text>}
+                </View>
+              </Pressable>
+            ))}
+          </View>
+        )}
       </ScrollView>
 
       {adding && (
         <Sheet title="Add customer" onClose={() => setAdding(false)}>
-          <TextInput accessibilityLabel="Customer name" style={styles.input} value={name} onChangeText={setName} autoFocus />
+          <TextInput accessibilityLabel="Customer name" style={cards.field} value={name} onChangeText={setName} autoFocus />
           <BigButton label="Save" disabled={!name.trim()} onPress={add} />
           <BigButton plain label="Back" onPress={() => setAdding(false)} />
         </Sheet>
@@ -121,14 +134,6 @@ export function UtangScreen({ store, refresh = 0, forgetCopies }: Props) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  content: { gap: 10, paddingBottom: 32 },
-  total: { fontSize: 26, fontWeight: 'bold', color: '#000' },
-  input: { borderWidth: 2, borderColor: '#000', borderRadius: 8, padding: 12, fontSize: 19, color: '#000' },
-  pair: { flexDirection: 'row', gap: 8 },
-  half: { flex: 1 },
-  row: { flexDirection: 'row', gap: 12, paddingVertical: 14, borderBottomWidth: 1, borderColor: '#bbb' },
-  right: { alignItems: 'flex-end' },
-  name: { fontSize: 20, fontWeight: 'bold', color: '#000' },
-  detail: { fontSize: 16, color: '#333' },
-  warning: { fontSize: 18, fontWeight: 'bold', color: '#b00020' },
+  content: { gap: space.s, paddingBottom: space.xl },
+  pair: { flexDirection: 'row', gap: space.s },
 });

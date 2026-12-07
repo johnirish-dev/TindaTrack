@@ -1,8 +1,10 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Tabs } from 'expo-router/js-tabs';
 import type { ComponentProps } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { colors } from '../../src/ui/theme';
+import { colors, fonts } from '../../src/ui/theme';
 
 type Icon = ComponentProps<typeof Ionicons>['name'];
 
@@ -16,13 +18,17 @@ const TABS: { name: string; title: string; open: Icon; closed: Icon }[] = [
 ];
 
 export default function TabLayout() {
+  const { bottom } = useSafeAreaInsets();
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: colors.green,
+        tabBarActiveTintColor: colors.greenDeep,
         tabBarInactiveTintColor: colors.muted,
-        tabBarLabelStyle: { fontSize: 13, fontWeight: 'bold' },
+        tabBarLabelStyle: { fontSize: 12, fontFamily: fonts.bold },
+        tabBarStyle: { height: 72 + bottom, paddingTop: 8, backgroundColor: colors.paper, borderTopColor: colors.line },
+        // Tabs are used all day: switching is instant.
+        animation: 'none',
       }}
     >
       {TABS.map(({ name, title, open, closed }) => (
@@ -32,7 +38,9 @@ export default function TabLayout() {
           options={{
             title,
             tabBarIcon: ({ focused }) => (
-              <Ionicons name={focused ? open : closed} size={26} color={focused ? colors.green : colors.muted} />
+              <View style={[styles.pill, focused && styles.open]}>
+                <Ionicons name={focused ? open : closed} size={24} color={focused ? colors.greenDeep : colors.muted} />
+              </View>
             ),
           }}
         />
@@ -40,3 +48,8 @@ export default function TabLayout() {
     </Tabs>
   );
 }
+
+const styles = StyleSheet.create({
+  pill: { width: 64, height: 32, alignItems: 'center', justifyContent: 'center', borderRadius: 16 },
+  open: { backgroundColor: colors.tint },
+});

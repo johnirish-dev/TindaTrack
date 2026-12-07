@@ -47,7 +47,7 @@ test('shows the price and stock of a scanned item, and sells nothing', async () 
   await render(<PriceCheck store={store} onClose={jest.fn()} />);
   await scan('4006381333931');
 
-  expect(await screen.findByText('piece ₱9.00 · tray ₱250.00')).toBeTruthy();
+  expect(await screen.findByText('piece ₱9 · tray ₱250')).toBeTruthy();
   expect(screen.getByText('24 pieces left')).toBeTruthy();
   expect(await store.recentSales()).toEqual([]);
   expect((await store.listProducts())[0].stock).toBe(24);

@@ -1,6 +1,6 @@
 /** What to buy: suggested from a budget, changed by hand, checked off. */
 import { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 
 import type { Store } from '../db/store';
 import { formatPeso, parsePeso } from '../logic/money';
@@ -9,6 +9,8 @@ import { packsLeft } from '../logic/shopping';
 import { confirm } from './confirm';
 import { PickProduct } from './PickProduct';
 import { BigButton } from './Sheet';
+import { Text, TextInput } from './Text';
+import { colors, radius } from './theme';
 
 type Item = Awaited<ReturnType<Store['listShopping']>>[number];
 
@@ -54,7 +56,7 @@ export function ShoppingScreen({ store }: { store: Store }) {
           setMessage('');
         }}
         placeholder="Budget"
-        placeholderTextColor="#555"
+        placeholderTextColor={colors.muted}
         keyboardType="decimal-pad"
       />
       <BigButton label="Suggest a list" onPress={suggest} />
@@ -111,12 +113,12 @@ export function ShoppingScreen({ store }: { store: Store }) {
 
 const styles = StyleSheet.create({
   content: { gap: 10, paddingBottom: 48 },
-  heading: { fontSize: 21, fontWeight: 'bold', color: '#000', marginTop: 8 },
-  card: { gap: 8, borderWidth: 1, borderColor: '#888', borderRadius: 8, padding: 10 },
+  heading: { fontSize: 16, fontWeight: 'bold', color: colors.ink, marginTop: 8 },
+  card: { gap: 8, backgroundColor: colors.paper, borderRadius: radius.m, padding: 10 },
   pair: { flexDirection: 'row', gap: 8 },
   half: { flex: 1 },
-  name: { fontSize: 20, fontWeight: 'bold', color: '#000' },
-  text: { fontSize: 17, color: '#000' },
-  input: { borderWidth: 2, borderColor: '#000', borderRadius: 8, padding: 12, fontSize: 20, color: '#000' },
-  warning: { fontSize: 18, fontWeight: 'bold', color: '#b00020' },
+  name: { fontSize: 16, fontWeight: 'bold', color: colors.ink },
+  text: { fontSize: 16, color: colors.ink },
+  input: { borderWidth: 1.5, borderColor: colors.field, backgroundColor: colors.paper, borderRadius: radius.s, padding: 12, fontSize: 16, color: colors.ink },
+  warning: { fontSize: 16, fontWeight: 'bold', color: colors.danger },
 });

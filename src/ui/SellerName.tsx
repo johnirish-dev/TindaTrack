@@ -1,9 +1,11 @@
 /** Who is selling right now; saved on each sale. */
 import { useEffect, useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import type { Store } from '../db/store';
 import { SELLER } from './SellScreen';
+import { Text, TextInput } from './Text';
+import { colors, radius } from './theme';
 
 export function SellerName({ store }: { store: Store }) {
   const [name, setName] = useState('');
@@ -30,7 +32,7 @@ export function SellerName({ store }: { store: Store }) {
         style={styles.input}
         value={name}
         placeholder="Owner"
-        placeholderTextColor="#555"
+        placeholderTextColor={colors.muted}
         onChangeText={change}
         autoCorrect={false}
       />
@@ -41,6 +43,6 @@ export function SellerName({ store }: { store: Store }) {
 
 const styles = StyleSheet.create({
   box: { gap: 4 },
-  label: { fontSize: 16, color: '#000' },
-  input: { borderWidth: 2, borderColor: '#000', borderRadius: 8, padding: 12, fontSize: 18, color: '#000' },
+  label: { fontSize: 14, color: colors.ink },
+  input: { borderWidth: 1.5, borderColor: colors.field, backgroundColor: colors.paper, borderRadius: radius.s, padding: 12, fontSize: 16, color: colors.ink },
 });

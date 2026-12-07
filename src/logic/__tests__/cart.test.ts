@@ -41,7 +41,7 @@ describe('cart', () => {
       ({ productId: 'r', name: 'Rice', baseUnit: 'gram' as const, label, baseQty, priceCentavos });
     let saved = addToCart([], 'r', 'Rice', rice('1 kilo', 1000, 5000));
     saved = addToCart(saved, 'r', 'Rice', { label: '0.75 kilo', baseQty: 750, priceCentavos: 3800 }, 'kilos');
-    saved = addToCart(saved, 'r', 'Rice', { label: '₱20.00', baseQty: 400, priceCentavos: 2000 }, 'pesos');
+    saved = addToCart(saved, 'r', 'Rice', { label: '₱20', baseQty: 400, priceCentavos: 2000 }, 'pesos');
     saved = addToCart(saved, 'gone', 'Soap', piece);
 
     const fresh = refreshCart(saved, [rice('1 kilo', 1000, 6000)]);
@@ -49,7 +49,7 @@ describe('cart', () => {
     expect(fresh.cart.map((line) => [line.label, line.unitQty, line.priceCentavos])).toEqual([
       ['1 kilo', 1000, 6000],
       ['0.75 kilo', 750, 4500],
-      ['₱20.00', 333, 2000],
+      ['₱20', 333, 2000],
     ]);
   });
 });

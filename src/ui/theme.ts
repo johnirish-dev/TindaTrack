@@ -1,29 +1,44 @@
 /**
- * The one place for colours, spacing and text sizes. Bright and high-contrast,
- * because the phone is read at a store counter in daylight.
+ * The one place for colours, fonts, spacing and sizes. Bright and
+ * high-contrast, because the phone is read at a store counter in daylight.
  */
 export const colors = {
+  /** Behind everything, so white cards stand out. */
+  background: '#f0f3f1',
   paper: '#ffffff',
-  ink: '#0f1f16',
-  muted: '#45564c',
-  green: '#0b5d1e',
-  greenDeep: '#073f14',
-  /** Behind things that are selected, saved or being pressed. */
-  tint: '#e6f2e8',
-  line: '#d5dfd8',
+  ink: '#101a14',
+  muted: '#4d5c53',
+  green: '#0d7a47',
+  greenDeep: '#0b3d25',
+  /** Behind things that are selected, saved or tappable but quiet. */
+  tint: '#e5f2ea',
+  line: '#dde4e0',
   /** Borders of boxes you type in. */
-  field: '#5f7167',
-  danger: '#a3001a',
+  field: '#7d9187',
+  /** The one quickest way to pay. */
+  gold: '#ffcc33',
+  onGold: '#261c00',
+  danger: '#b3261e',
+  /** Low stock and other things to look at soon. */
+  amber: '#8a5200',
+  amberTint: '#fff0d2',
+};
+
+export const fonts = {
+  regular: 'PlusJakartaSans_500Medium',
+  semi: 'PlusJakartaSans_600SemiBold',
+  bold: 'PlusJakartaSans_700Bold',
+  heavy: 'PlusJakartaSans_800ExtraBold',
 };
 
 export const space = { xs: 4, s: 8, m: 12, l: 16, xl: 24 };
 
-export const radius = { s: 10, m: 14 };
+export const radius = { s: 12, m: 16 };
 
-export const text = { small: 15, body: 17, large: 20, heading: 22, money: 32 };
+/** Button heights: the main action, other actions, and small steppers. */
+export const height = { main: 52, other: 48, step: 44 };
+
+export const text = { small: 14, body: 16, large: 18, heading: 20, money: 30 };
 
 /** Digits of equal width, so prices line up and totals do not jump. */
 export const digits = { fontVariant: ['tabular-nums' as const] };
-
-/** Instant feedback under the finger, without animation work. */
-export const pressedStyle = { transform: [{ scale: 0.97 }], opacity: 0.85 };

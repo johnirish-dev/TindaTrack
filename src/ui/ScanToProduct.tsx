@@ -1,9 +1,12 @@
 /** A scan button that says whether the barcode is already a known product. */
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text } from 'react-native';
+import { Pressable, StyleSheet } from 'react-native';
 
 import type { Store } from '../db/store';
 import { BarcodeScanner } from './BarcodeScanner';
+import { Text } from './Text';
+import { colors, height, radius } from './theme';
 
 type Props = {
   store: Store;
@@ -30,13 +33,14 @@ export function ScanToProduct({ store, onKnown, onUnknown }: Props) {
     <>
       <Pressable
         accessibilityRole="button"
+        accessibilityLabel="Scan"
         style={styles.button}
         onPress={() => {
           setError('');
           setOpen(true);
         }}
       >
-        <Text style={styles.text}>Scan</Text>
+        <Ionicons name="barcode-outline" size={24} color={colors.paper} />
       </Pressable>
       {!!error && <Text style={styles.error}>{error}</Text>}
       {open && <BarcodeScanner onScanned={scanned} onClose={() => setOpen(false)} />}
@@ -45,7 +49,6 @@ export function ScanToProduct({ store, onKnown, onUnknown }: Props) {
 }
 
 const styles = StyleSheet.create({
-  button: { minHeight: 52, justifyContent: 'center', alignItems: 'center', borderWidth: 2, borderColor: '#0b5d1e', borderRadius: 8, marginTop: 10 },
-  text: { color: '#0b5d1e', fontSize: 18, fontWeight: 'bold' },
-  error: { color: '#b00020', fontSize: 16 },
+  button: { width: height.other, height: height.other, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.green, borderRadius: radius.s },
+  error: { color: colors.danger, fontSize: 16 },
 });

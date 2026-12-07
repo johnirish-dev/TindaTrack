@@ -1,15 +1,20 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Link, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { backupStatus, pickBackup, restoreBackup, safetyCopies, saveBackupToPhone, shareBackup } from '../../src/db/backupPhone';
 import type { Backup } from '../../src/db/backup';
 import { useStore } from '../../src/db/StoreProvider';
 import { manilaDay } from '../../src/logic/time';
+import { cards } from '../../src/ui/cards';
+import { Header, type IconName } from '../../src/ui/Header';
 import { EarlierCopies } from '../../src/ui/EarlierCopies';
 import { confirm } from '../../src/ui/confirm';
 import { SellerName } from '../../src/ui/SellerName';
 import { Screen } from '../../src/ui/Screen';
+import { Text } from '../../src/ui/Text';
+import { colors, space } from '../../src/ui/theme';
 
 type Status = Awaited<ReturnType<typeof backupStatus>>;
 
@@ -96,45 +101,63 @@ export default function More() {
     });
   };
 
-  const button = (label: string, onPress: () => void) => (
-    <Pressable style={[styles.button, busy && styles.off]} disabled={busy} onPress={onPress}>
-      <Text style={styles.buttonText}>{label}</Text>
+  const row = (icon: IconName, label: string, onPress: () => void, first = false) => (
+    <Pressable
+      accessibilityRole="button"
+      style={({ pressed }) => [cards.row, !first && cards.divide, pressed && styles.pressed, busy && styles.off]}
+      disabled={busy}
+      onPress={onPress}
+    >
+      <Ionicons name={icon} size={24} color={colors.greenDeep} />
+      <Text style={[cards.name, cards.grow]}>{label}</Text>
+      <Ionicons name="chevron-forward" size={20} color={colors.muted} />
     </Pressable>
   );
 
+  const link = (href: '/demo' | '/scan-test', icon: IconName, label: string, first = false) => (
+    <Link href={href} asChild>
+      <Pressable accessibilityRole="button" style={StyleSheet.flatten([cards.row, !first && cards.divide])}>
+        <Ionicons name={icon} size={24} color={colors.greenDeep} />
+        <Text style={[cards.name, cards.grow]}>{label}</Text>
+        <Ionicons name="chevron-forward" size={20} color={colors.muted} />
+      </Pressable>
+    </Link>
+  );
+
   return (
-    <Screen title="More">
+    <Screen>
+      <Header title="More" />
       <ScrollView contentContainerStyle={styles.content}>
         {info && (
           <>
-            <Text style={styles.text}>Products: {info.products}</Text>
-            <Text style={styles.text}>Last backup: {info.lastBackupAt ? manilaDay(info.lastBackupAt) : 'never'}</Text>
-            {button('Save backup to phone', () => backup(true))}
-            {button('Share backup (Drive, Messenger)', () => backup(false))}
-            {button('Restore from a file', restore)}
-            {info.canUndoRestore && button('Undo a restore', showCopies)}
+            <Text style={cards.heading}>Backup</Text>
+            <Text style={cards.sub}>
+              Products: {info.products} · Last backup: {info.lastBackupAt ? manilaDay(info.lastBackupAt) : 'never'}
+            </Text>
+            <View style={cards.card}>
+              {row('save-outline', 'Save backup to phone', () => backup(true), true)}
+              {row('share-social-outline', 'Share backup (Drive, Messenger)', () => backup(false))}
+              {row('folder-open-outline', 'Restore from a file', restore)}
+              {info.canUndoRestore && row('arrow-undo-outline', 'Undo a restore', showCopies)}
+            </View>
           </>
         )}
-        <Text style={styles.text}>{message}</Text>
+        {!!message && <Text style={cards.sub}>{message}</Text>}
         {copies && <EarlierCopies copies={copies} onPick={goBack} onClose={() => setCopies(null)} />}
         <SellerName key={revision} store={store} />
 
-        <Link href="/demo" style={styles.link}>
-          Demo data
-        </Link>
-        <Link href="/scan-test" style={styles.link}>
-          Scan test
-        </Link>
+        <Text style={cards.heading}>Testing</Text>
+        <View style={cards.card}>
+          {link('/demo', 'flask-outline', 'Demo data', true)}
+          {link('/scan-test', 'scan-outline', 'Scan test')}
+        </View>
       </ScrollView>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  content: { gap: 12, paddingBottom: 24 },
-  button: { minHeight: 56, justifyContent: 'center', alignItems: 'center', backgroundColor: '#0b5d1e', borderRadius: 8, paddingHorizontal: 12 },
+  content: { gap: space.s, paddingBottom: space.xl },
+  pressed: { backgroundColor: colors.tint },
   off: { opacity: 0.5 },
-  buttonText: { color: '#fff', fontSize: 18, fontWeight: 'bold', textAlign: 'center' },
-  text: { fontSize: 18, color: '#000' },
-  link: { fontSize: 18, color: '#0b5d1e', fontWeight: 'bold', paddingVertical: 12 },
 });

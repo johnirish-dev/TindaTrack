@@ -15,7 +15,7 @@ describe('money', () => {
 
   test('formats and reads pesos', () => {
     expect(formatPeso(123450)).toBe('₱1,234.50');
-    expect(formatPeso(-500)).toBe('-₱5.00');
+    expect(formatPeso(-500)).toBe('-₱5');
     expect(parsePeso('₱1,000')).toBe(100000);
     expect(parsePeso('12.5')).toBe(1250);
     expect(parsePeso('12.555')).toBeNull();

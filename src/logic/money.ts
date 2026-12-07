@@ -20,12 +20,13 @@ export function roundToPeso(centavos: number): number {
   return divideRounded(centavos, 100) * 100;
 }
 
+/** Whole amounts show no centavos: ₱20, but ₱12.50. */
 export function formatPeso(centavos: number): string {
   assertWhole(centavos, 'centavos');
   const absolute = Math.abs(centavos);
   const pesos = String(Math.floor(absolute / 100)).replace(/\B(?=(\d{3})+$)/g, ',');
-  const cents = String(absolute % 100).padStart(2, '0');
-  return `${centavos < 0 ? '-' : ''}₱${pesos}.${cents}`;
+  const cents = absolute % 100 ? `.${String(absolute % 100).padStart(2, '0')}` : '';
+  return `${centavos < 0 ? '-' : ''}₱${pesos}${cents}`;
 }
 
 /** Far above any store amount; stops a barcode typed into a money box. */

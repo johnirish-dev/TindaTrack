@@ -1,14 +1,17 @@
 /** One customer: balances, money in and out, history and undo. */
-import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { StyleSheet, View } from 'react-native';
 
 import { WRITE_OFF_NOTE, type Store } from '../db/store';
 import { formatPeso, parsePeso } from '../logic/money';
 import { pesoText } from '../logic/productForm';
 import { manilaDay } from '../logic/time';
+import { cards } from './cards';
 import { confirm } from './confirm';
 import { UndoReason, UndoSale } from './RecentSales';
 import { BigButton, Sheet } from './Sheet';
+import { Text, TextInput } from './Text';
+import { space } from './theme';
 
 type Person = Awaited<ReturnType<Store['listBalances']>>[number];
 type Entry = Awaited<ReturnType<Store['sukiHistory']>>[number];
@@ -90,39 +93,54 @@ export function SukiSheet({ store, person, onChanged, onClose, onErased }: Props
   const left = person.leftCentavos;
   return (
     <Sheet title={person.name} onClose={onClose}>
-      <Text style={styles.total}>Owes {formatPeso(owed)}</Text>
-      <Text style={styles.total}>Left money {formatPeso(left)}</Text>
+      <View style={[cards.card, cards.hero]}>
+        <Text style={cards.sub}>Owes</Text>
+        <Text accessibilityLabel={`Owes ${formatPeso(owed)}`} style={cards.money}>
+          {formatPeso(owed)}
+        </Text>
+        <Text style={cards.sub}>Left money {formatPeso(left)}</Text>
+      </View>
       <BigButton label="Pay" onPress={() => setAction('pay')} />
-      {owed > 0 && left > 0 && <BigButton label="Use left money to pay" onPress={() => setAction('use')} />}
-      <BigButton plain label="Leave money" onPress={() => setAction('leave')} />
-      {left > 0 && <BigButton plain label="Take left money" onPress={() => setAction('take')} />}
-      <BigButton plain label="Add old utang" onPress={() => setAction('old')} />
-      <BigButton plain label="Change name" onPress={() => setAction('rename')} />
-      {owed > 0 && <BigButton plain label="Mark as paid" onPress={markPaid} />}
+      {owed > 0 && left > 0 && <BigButton plain label="Use left money to pay" onPress={() => setAction('use')} />}
+      <View style={styles.grid}>
+        {half(<BigButton plain label="Leave money" onPress={() => setAction('leave')} />)}
+        {left > 0 && half(<BigButton plain label="Take left money" onPress={() => setAction('take')} />)}
+        {half(<BigButton plain label="Add old utang" onPress={() => setAction('old')} />)}
+        {owed > 0 && half(<BigButton plain label="Mark as paid" onPress={markPaid} />)}
+      </View>
       <BigButton plain label="Back" onPress={onClose} />
 
-      <Text style={styles.total}>History</Text>
-      {history?.length === 0 && <Text style={styles.text}>Nothing yet</Text>}
-      {history?.map((entry) => (
-        <View key={entry.id} style={styles.entry}>
-          <Text style={styles.name}>
-            {title(entry)} {formatPeso(entry.amountCentavos)}
-          </Text>
-          <Text style={styles.text}>{manilaDay(entry.at)}</Text>
-          {!!entry.items && <Text style={styles.text}>{entry.items}</Text>}
-          {!!entry.note && entry.note !== WRITE_OFF_NOTE && <Text style={styles.text}>{entry.note}</Text>}
-          {entry.undoneReason === null ? (
-            <BigButton plain label="Undo" onPress={() => setUndoing(entry)} />
-          ) : (
-            <Text style={styles.warning}>Undone: {entry.undoneReason}</Text>
-          )}
+      <Text style={cards.heading}>History</Text>
+      {history?.length === 0 && <Text style={cards.sub}>Nothing yet</Text>}
+      {!!history?.length && (
+        <View style={cards.card}>
+          {history.map((entry, index) => (
+            <View key={entry.id} style={[cards.row, index > 0 && cards.divide]}>
+              <View style={cards.grow}>
+                <Text style={cards.name}>
+                  {title(entry)} {formatPeso(entry.amountCentavos)}
+                </Text>
+                <Text style={cards.sub}>{manilaDay(entry.at)}</Text>
+                {!!entry.items && <Text style={cards.sub}>{entry.items}</Text>}
+                {!!entry.note && entry.note !== WRITE_OFF_NOTE && <Text style={cards.sub}>{entry.note}</Text>}
+                {entry.undoneReason !== null && <Text style={cards.tag}>Undone: {entry.undoneReason}</Text>}
+              </View>
+              {entry.undoneReason === null && <BigButton plain label="Undo" onPress={() => setUndoing(entry)} />}
+            </View>
+          ))}
         </View>
-      ))}
-      {!!message && <Text style={styles.warning}>{message}</Text>}
-      <BigButton plain label="Erase customer" onPress={erase} />
+      )}
+      {!!message && <Text style={cards.warning}>{message}</Text>}
+      <View style={styles.grid}>
+        {half(<BigButton plain label="Change name" onPress={() => setAction('rename')} />)}
+        {half(<BigButton plain label="Erase customer" onPress={erase} />)}
+      </View>
     </Sheet>
   );
 }
+
+/** Two buttons to a row. */
+const half = (button: ReactNode) => <View style={styles.half}>{button}</View>;
 
 const TITLES: Record<Action, string> = {
   pay: 'Payment',
@@ -179,8 +197,7 @@ function ActionSheet(props: { store: Store; person: Person; action: Action; onDo
       <TextInput
         accessibilityLabel={action === 'rename' ? 'New name' : 'Amount'}
         placeholder={action === 'rename' ? 'Name' : 'Amount'}
-        placeholderTextColor="#555"
-        style={styles.input}
+        style={cards.field}
         value={text}
         onChangeText={(next) => {
           setText(next);
@@ -189,18 +206,17 @@ function ActionSheet(props: { store: Store; person: Person; action: Action; onDo
         keyboardType={action === 'rename' ? 'default' : 'decimal-pad'}
       />
       {all > 0 && <BigButton plain label={`All ${formatPeso(all)}`} onPress={() => setText(pesoText(all))} />}
-      {extra > 0 && <Text style={styles.name}>{formatPeso(extra)} will be kept as left money</Text>}
+      {extra > 0 && <Text style={cards.name}>{formatPeso(extra)} will be kept as left money</Text>}
       {takesNote && (
         <TextInput
           accessibilityLabel="Note"
           placeholder="Note (optional)"
-          placeholderTextColor="#555"
-          style={styles.input}
+          style={cards.field}
           value={note}
           onChangeText={setNote}
         />
       )}
-      {!!message && <Text style={styles.warning}>{message}</Text>}
+      {!!message && <Text style={cards.warning}>{message}</Text>}
       <BigButton label="Save" onPress={save} />
       <BigButton plain label="Back" onPress={props.onClose} />
     </Sheet>
@@ -208,10 +224,6 @@ function ActionSheet(props: { store: Store; person: Person; action: Action; onDo
 }
 
 const styles = StyleSheet.create({
-  total: { fontSize: 22, fontWeight: 'bold', color: '#000' },
-  entry: { gap: 4, borderBottomWidth: 1, borderColor: '#bbb', paddingBottom: 10 },
-  name: { fontSize: 19, fontWeight: 'bold', color: '#000' },
-  text: { fontSize: 16, color: '#333' },
-  input: { borderWidth: 2, borderColor: '#000', borderRadius: 8, padding: 12, fontSize: 20, color: '#000' },
-  warning: { fontSize: 18, fontWeight: 'bold', color: '#b00020' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.s },
+  half: { width: '48.7%', flexGrow: 1 },
 });

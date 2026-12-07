@@ -1,6 +1,6 @@
 /** Pick a size, or for loose goods any weight or peso amount. */
 import { useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { Store } from '../db/store';
@@ -8,6 +8,8 @@ import type { Kind } from '../logic/cart';
 import { formatPeso, parsePeso } from '../logic/money';
 import { parseQty } from '../logic/productForm';
 import { optionForAmount, optionForQuantity, type SellOption } from '../logic/selling';
+import { Text, TextInput } from './Text';
+import { colors, height, radius } from './theme';
 
 export type SellUnit = Awaited<ReturnType<Store['listSellUnits']>>[number];
 
@@ -55,7 +57,7 @@ export function SizeChooser({ units, note, onChoose, onClose }: Props) {
       <TextInput
         accessibilityLabel={label}
         placeholder={label}
-        placeholderTextColor="#555"
+        placeholderTextColor={colors.muted}
         style={styles.input}
         value={value}
         onChangeText={(text) => {
@@ -96,16 +98,16 @@ export function SizeChooser({ units, note, onChoose, onClose }: Props) {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#fff' },
+  screen: { flex: 1, backgroundColor: colors.background },
   content: { padding: 16, gap: 12 },
-  title: { fontSize: 24, fontWeight: 'bold', color: '#000' },
-  size: { minHeight: 60, justifyContent: 'center', alignItems: 'center', backgroundColor: '#0b5d1e', borderRadius: 8 },
-  sizeText: { color: '#fff', fontSize: 20, fontWeight: 'bold' },
+  title: { fontSize: 22, fontWeight: 'bold', color: colors.ink },
+  size: { minHeight: 60, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.green, borderRadius: radius.s },
+  sizeText: { color: colors.paper, fontSize: 16, fontWeight: 'bold' },
   row: { flexDirection: 'row', gap: 8 },
-  input: { flex: 1, borderWidth: 2, borderColor: '#000', borderRadius: 8, padding: 12, fontSize: 20, color: '#000' },
-  add: { minWidth: 88, justifyContent: 'center', alignItems: 'center', backgroundColor: '#0b5d1e', borderRadius: 8 },
-  addText: { color: '#fff', fontSize: 18, fontWeight: 'bold' },
-  warning: { fontSize: 18, fontWeight: 'bold', color: '#b00020' },
-  close: { minHeight: 56, justifyContent: 'center', alignItems: 'center', borderWidth: 2, borderColor: '#0b5d1e', borderRadius: 8 },
-  closeText: { color: '#0b5d1e', fontSize: 18, fontWeight: 'bold' },
+  input: { flex: 1, borderWidth: 1.5, borderColor: colors.field, backgroundColor: colors.paper, borderRadius: radius.s, padding: 12, fontSize: 16, color: colors.ink },
+  add: { minWidth: 88, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.green, borderRadius: radius.s },
+  addText: { color: colors.paper, fontSize: 16, fontWeight: 'bold' },
+  warning: { fontSize: 16, fontWeight: 'bold', color: colors.danger },
+  close: { minHeight: height.main, justifyContent: 'center', alignItems: 'center', borderWidth: 2, borderColor: colors.green, borderRadius: radius.s },
+  closeText: { color: colors.green, fontSize: 16, fontWeight: 'bold' },
 });

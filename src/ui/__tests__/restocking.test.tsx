@@ -54,7 +54,7 @@ test('a scanned pack is saved with the total paid, and a low price is pointed ou
   expect(await stock()).toBe(6);
 
   await fireEvent.press(screen.getByText('Save restock'));
-  expect(await screen.findByText('Restock saved · ₱500.00')).toBeTruthy();
+  expect(await screen.findByText('Restock saved · ₱500')).toBeTruthy();
   expect(await stock()).toBe(66);
   // A tray now costs about ₱246 and sells at ₱250.
   expect(await screen.findByText('These prices now leave under 10% profit')).toBeTruthy();
@@ -63,7 +63,7 @@ test('a scanned pack is saved with the total paid, and a low price is pointed ou
 
   await fireEvent.changeText(screen.getByLabelText('Own price for Egg (tray)'), '275');
   await fireEvent.press(screen.getByText('Use my price'));
-  expect(await screen.findByText('Price changed to ₱275.00')).toBeTruthy();
+  expect(await screen.findByText('Price changed to ₱275')).toBeTruthy();
   expect((await store.getProduct(productId)).units[0].priceCentavos).toBe(27500);
 });
 

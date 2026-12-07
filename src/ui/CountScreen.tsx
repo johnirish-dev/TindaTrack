@@ -1,6 +1,6 @@
 /** Count what is really on the shelf; the difference is saved as a count entry. */
 import { useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 
 import type { Store } from '../db/store';
 import { oddAmount, parseQty } from '../logic/productForm';
@@ -8,6 +8,8 @@ import { formatStock } from '../logic/quantity';
 import { confirm } from './confirm';
 import { PickProduct } from './PickProduct';
 import { BigButton } from './Sheet';
+import { Text, TextInput } from './Text';
+import { colors, radius } from './theme';
 
 type Row = { productId: string; name: string; baseUnit: 'piece' | 'gram'; expected: number; typed: string };
 
@@ -85,7 +87,7 @@ export function CountScreen({ store, onDone }: { store: Store; onDone: () => voi
       style={styles.input}
       value={row.typed}
       placeholder={row.baseUnit === 'gram' ? 'Kilos counted' : 'Pieces counted'}
-      placeholderTextColor="#555"
+      placeholderTextColor={colors.muted}
       keyboardType="decimal-pad"
       onChangeText={(typed) => type(row.productId, typed)}
     />
@@ -128,13 +130,13 @@ export function CountScreen({ store, onDone }: { store: Store; onDone: () => voi
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#fff' },
+  screen: { flex: 1, backgroundColor: colors.background },
   content: { gap: 12, paddingBottom: 16 },
-  card: { gap: 8, borderWidth: 1, borderColor: '#888', borderRadius: 8, padding: 10 },
-  name: { fontSize: 20, fontWeight: 'bold', color: '#000' },
-  text: { fontSize: 17, color: '#000' },
-  input: { borderWidth: 2, borderColor: '#000', borderRadius: 8, padding: 10, fontSize: 20, color: '#000' },
-  warning: { fontSize: 18, fontWeight: 'bold', color: '#b00020' },
-  done: { fontSize: 18, fontWeight: 'bold', color: '#0b5d1e' },
-  bar: { gap: 8, paddingVertical: 8, borderTopWidth: 2, borderColor: '#000' },
+  card: { gap: 8, backgroundColor: colors.paper, borderRadius: radius.m, padding: 10 },
+  name: { fontSize: 16, fontWeight: 'bold', color: colors.ink },
+  text: { fontSize: 16, color: colors.ink },
+  input: { borderWidth: 1.5, borderColor: colors.field, backgroundColor: colors.paper, borderRadius: radius.s, padding: 10, fontSize: 16, color: colors.ink },
+  warning: { fontSize: 16, fontWeight: 'bold', color: colors.danger },
+  done: { fontSize: 16, fontWeight: 'bold', color: colors.green },
+  bar: { gap: 8, paddingVertical: 8, borderTopWidth: 2, borderColor: colors.ink },
 });

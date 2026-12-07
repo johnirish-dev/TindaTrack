@@ -1,10 +1,12 @@
 /** Find a product by name or by scanning, for screens that work on many items. */
 import { useEffect, useState, type ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import type { Store } from '../db/store';
 import { BarcodeScanner } from './BarcodeScanner';
 import { BigButton } from './Sheet';
+import { Text, TextInput } from './Text';
+import { colors, height, radius } from './theme';
 
 type Props = {
   store: Store;
@@ -60,7 +62,7 @@ export function PickProduct({ store, onPick, onUnknown, onCamera }: Props) {
         // A product may have just been added.
         onFocus={read}
         placeholder="Search by name"
-        placeholderTextColor="#555"
+        placeholderTextColor={colors.muted}
         autoCorrect={false}
       />
       {results.map((p) => (
@@ -83,7 +85,7 @@ export function PickProduct({ store, onPick, onUnknown, onCamera }: Props) {
 
 const styles = StyleSheet.create({
   box: { gap: 8 },
-  input: { borderWidth: 2, borderColor: '#000', borderRadius: 8, padding: 12, fontSize: 18, color: '#000' },
-  result: { minHeight: 52, justifyContent: 'center', paddingHorizontal: 12, borderWidth: 2, borderColor: '#0b5d1e', borderRadius: 8 },
-  resultText: { fontSize: 18, fontWeight: 'bold', color: '#000' },
+  input: { borderWidth: 1.5, borderColor: colors.field, backgroundColor: colors.paper, borderRadius: radius.s, padding: 12, fontSize: 16, color: colors.ink },
+  result: { minHeight: height.other, justifyContent: 'center', paddingHorizontal: 12, borderWidth: 2, borderColor: colors.green, borderRadius: radius.s },
+  resultText: { fontSize: 16, fontWeight: 'bold', color: colors.ink },
 });

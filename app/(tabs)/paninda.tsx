@@ -1,13 +1,19 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 
 import type { Store } from '../../src/db/store';
 import { useStore } from '../../src/db/StoreProvider';
 import { formatPeso } from '../../src/logic/money';
 import { formatStock } from '../../src/logic/quantity';
+import { cards } from '../../src/ui/cards';
+import { Header, HeaderAction, type IconName } from '../../src/ui/Header';
+import { Press } from '../../src/ui/Press';
 import { ScanToProduct } from '../../src/ui/ScanToProduct';
 import { Screen } from '../../src/ui/Screen';
+import { Text, TextInput } from '../../src/ui/Text';
+import { colors, height, radius, space, text } from '../../src/ui/theme';
 
 type Product = Awaited<ReturnType<Store['listProducts']>>[number];
 
@@ -34,54 +40,69 @@ export default function Paninda() {
   const wanted = search.trim().toLowerCase();
   const shown = (products ?? []).filter((p) => `${p.name} ${p.category}`.toLowerCase().includes(wanted));
 
+  const square = (icon: IconName, label: string, onPress: () => void) => (
+    <Press accessibilityRole="button" style={styles.tool} onPress={onPress}>
+      <Ionicons name={icon} size={20} color={colors.greenDeep} />
+      <Text style={styles.toolText}>{label}</Text>
+    </Press>
+  );
+
   return (
-    <Screen title="Paninda">
-      <TextInput
-        style={styles.search}
-        value={search}
-        onChangeText={setSearch}
-        placeholder="Search"
-        placeholderTextColor="#555"
-        autoCorrect={false}
-      />
-      <Pressable accessibilityRole="button" style={styles.add} onPress={() => router.push('/product')}>
-        <Text style={styles.addText}>+ Add product</Text>
-      </Pressable>
-      <View style={styles.pair}>
-        <Pressable accessibilityRole="button" style={[styles.add, styles.half]} onPress={() => router.push('/restock')}>
-          <Text style={styles.addText}>Restock</Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" style={[styles.add, styles.half]} onPress={() => router.push('/count')}>
-          <Text style={styles.addText}>Count stock</Text>
-        </Pressable>
+    <Screen>
+      <Header title="Paninda">
+        <HeaderAction icon="add" label="Add product" onPress={() => router.push('/product')} />
+      </Header>
+      <View style={styles.find}>
+        <TextInput
+          style={[cards.field, cards.grow]}
+          value={search}
+          onChangeText={setSearch}
+          placeholder="Search"
+          autoCorrect={false}
+        />
+        <ScanToProduct
+          store={store}
+          onKnown={(id) => router.push({ pathname: '/product', params: { id } })}
+          onUnknown={(barcode) => router.push({ pathname: '/quick-add', params: { barcode } })}
+        />
       </View>
-      <ScanToProduct
-        store={store}
-        onKnown={(id) => router.push({ pathname: '/product', params: { id } })}
-        onUnknown={(barcode) => router.push({ pathname: '/quick-add', params: { barcode } })}
-      />
+      <View style={styles.pair}>
+        {square('bag-add-outline', 'Restock', () => router.push('/restock'))}
+        {square('clipboard-outline', 'Count stock', () => router.push('/count'))}
+      </View>
       <FlatList
         data={shown}
         keyExtractor={(item) => item.id}
         keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.list}
         ListEmptyComponent={
-          <Text style={styles.detail}>{error || (!products ? 'Please wait...' : products.length ? 'No match' : 'No products yet')}</Text>
+          <Text style={cards.sub}>{error || (!products ? 'Please wait...' : products.length ? 'No match' : 'No products yet')}</Text>
         }
-        renderItem={({ item }) => (
-          <Pressable style={styles.row} onPress={() => router.push({ pathname: '/product', params: { id: item.id } })}>
-            <View style={styles.left}>
-              <Text style={styles.name}>{item.name}</Text>
-              <Text style={styles.detail}>{item.category}</Text>
+        renderItem={({ item, index }) => (
+          // The rows join into one white block, rounded at its two ends.
+          <Pressable
+            accessibilityRole="button"
+            style={[
+              styles.item,
+              index > 0 && cards.divide,
+              index === 0 && styles.first,
+              index === shown.length - 1 && styles.last,
+            ]}
+            onPress={() => router.push({ pathname: '/product', params: { id: item.id } })}
+          >
+            <View style={cards.grow}>
+              <Text style={cards.name}>{item.name}</Text>
+              <Text style={cards.sub}>{item.category}</Text>
             </View>
-            <View style={styles.right}>
-              <Text style={styles.name}>
+            <View style={cards.right}>
+              <Text style={cards.name}>
                 {item.priceCentavos == null ? 'No price' : formatPeso(item.priceCentavos)}
               </Text>
-              {item.baseUnit === 'gram' && !!item.unitLabel && <Text style={styles.detail}>per {item.unitLabel}</Text>}
-              <Text style={[styles.detail, item.stock <= 0 && styles.out]}>
+              {item.baseUnit === 'gram' && !!item.unitLabel && <Text style={cards.sub}>per {item.unitLabel}</Text>}
+              <Text style={item.stock <= 0 ? cards.tag : cards.sub}>
                 {item.stock < 0 ? 'Please count' : item.stock === 0 ? 'Out of stock' : formatStock(item.stock, item.baseUnit)}
               </Text>
-              {!item.hasCost && <Text style={[styles.detail, styles.out]}>No cost yet</Text>}
+              {!item.hasCost && <Text style={cards.tag}>No cost yet</Text>}
             </View>
           </Pressable>
         )}
@@ -91,15 +112,12 @@ export default function Paninda() {
 }
 
 const styles = StyleSheet.create({
-  search: { borderWidth: 2, borderColor: '#000', borderRadius: 8, padding: 12, fontSize: 18, color: '#000' },
-  add: { minHeight: 52, justifyContent: 'center', alignItems: 'center', backgroundColor: '#0b5d1e', borderRadius: 8, marginTop: 8 },
-  addText: { color: '#fff', fontSize: 18, fontWeight: 'bold' },
-  pair: { flexDirection: 'row', gap: 8 },
-  half: { flex: 1 },
-  row: { flexDirection: 'row', gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderColor: '#bbb' },
-  left: { flex: 1 },
-  right: { alignItems: 'flex-end' },
-  name: { fontSize: 20, fontWeight: 'bold', color: '#000' },
-  detail: { fontSize: 16, color: '#333', paddingTop: 2 },
-  out: { color: '#b00020', fontWeight: 'bold' },
+  find: { flexDirection: 'row', gap: space.s },
+  pair: { flexDirection: 'row', gap: space.s, marginVertical: space.s },
+  tool: { flex: 1, flexDirection: 'row', gap: space.s, minHeight: height.other, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.tint, borderRadius: radius.s },
+  toolText: { fontSize: text.body, fontWeight: 'bold', color: colors.greenDeep },
+  list: { paddingBottom: space.l },
+  item: { flexDirection: 'row', alignItems: 'center', gap: space.m, minHeight: 64, paddingHorizontal: space.l, paddingVertical: space.m, backgroundColor: colors.paper },
+  first: { borderTopLeftRadius: radius.m, borderTopRightRadius: radius.m },
+  last: { borderBottomLeftRadius: radius.m, borderBottomRightRadius: radius.m },
 });

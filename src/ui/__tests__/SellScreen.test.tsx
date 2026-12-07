@@ -61,24 +61,24 @@ test('a button adds one each tap, and the sale is still there after reopening', 
   await fireEvent.press(screen.getByText('Egg'));
   // The first "Egg" is now the sale line; the button is the last one.
   await fireEvent.press(screen.getAllByText('Egg').at(-1)!);
-  expect(screen.getByText('Total ₱18.00')).toBeTruthy();
+  expect(screen.getByLabelText('Total ₱18')).toBeTruthy();
 
   await screen.unmount();
   await open();
-  expect(screen.getByText('Total ₱18.00')).toBeTruthy();
+  expect(screen.getByLabelText('Total ₱18')).toBeTruthy();
 });
 
 test('scanning adds once; the number is then typed', async () => {
   await open();
   await scan();
   await scan();
-  expect(screen.getByText('Total ₱9.00')).toBeTruthy();
+  expect(screen.getByLabelText('Total ₱9')).toBeTruthy();
   expect(screen.getByText(/already in the sale/)).toBeTruthy();
 
   await fireEvent.changeText(screen.getByLabelText('How many Egg piece'), '12');
-  expect(screen.getByText('Total ₱108.00')).toBeTruthy();
+  expect(screen.getByLabelText('Total ₱108')).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('Less Egg piece'));
-  expect(screen.getByText('Total ₱99.00')).toBeTruthy();
+  expect(screen.getByLabelText('Total ₱99')).toBeTruthy();
 });
 
 test('loose goods can be sold by any weight or peso amount', async () => {
@@ -86,12 +86,12 @@ test('loose goods can be sold by any weight or peso amount', async () => {
   await fireEvent.press(screen.getByText('Rice'));
   await fireEvent.changeText(screen.getByLabelText('Other kilos'), '3/4');
   await fireEvent.press(screen.getByLabelText('Add Other kilos'));
-  expect(screen.getByText('0.75 kilo · ₱41.00')).toBeTruthy();
+  expect(screen.getByText('0.75 kilo · ₱41')).toBeTruthy();
 
   await fireEvent.press(screen.getByText('Choose amount'));
   await fireEvent.changeText(screen.getByLabelText('Peso amount'), '20');
   await fireEvent.press(screen.getByLabelText('Add Peso amount'));
-  expect(screen.getByText('Total ₱61.00')).toBeTruthy();
+  expect(screen.getByLabelText('Total ₱61')).toBeTruthy();
 });
 
 test('a new barcode is quick-added and goes straight into the sale', async () => {
@@ -100,7 +100,7 @@ test('a new barcode is quick-added and goes straight into the sale', async () =>
   await fireEvent.changeText(screen.getByLabelText('Name'), 'Pen');
   await fireEvent.changeText(screen.getByLabelText('Price'), '12');
   await fireEvent.press(screen.getByText('Save'));
-  expect(await screen.findByText('Total ₱12.00')).toBeTruthy();
+  expect(await screen.findByLabelText('Total ₱12')).toBeTruthy();
 });
 
 test('a box barcode with no price asks before selling anything', async () => {
@@ -117,7 +117,7 @@ test('a box barcode with no price asks before selling anything', async () => {
   await open();
   await scan('9780306406157');
   expect(screen.getByText(/no selling price/)).toBeTruthy();
-  expect(screen.getByText('Total ₱0.00')).toBeTruthy();
+  expect(screen.getByLabelText('Total ₱0')).toBeTruthy();
 });
 
 const stockOf = async (name: string) => (await store.listProducts()).find((p) => p.name === name)?.stock;
@@ -126,8 +126,8 @@ test('scan then Exact sells in two taps, and an undo puts the stock back', async
   await open();
   await scan(CODE, { stay: true });
   expect(screen.getByText('Added Egg')).toBeTruthy();
-  await fireEvent.press(screen.getByText('Exact ₱9.00'));
-  expect(await screen.findByText('Change ₱0.00')).toBeTruthy();
+  await fireEvent.press(screen.getByText('Exact ₱9'));
+  expect(await screen.findByText('Change ₱0')).toBeTruthy();
   expect(screen.getByText(/Please count: Egg/)).toBeTruthy();
   expect(await stockOf('Egg')).toBe(-1);
   expect(await store.getSetting('cart')).toBe('[]');
@@ -137,7 +137,7 @@ test('scan then Exact sells in two taps, and an undo puts the stock back', async
   expect(await screen.findByText(/The sale was undone/)).toBeTruthy();
   expect(await stockOf('Egg')).toBe(0);
   // The items are back, ready to be corrected.
-  expect(screen.getByText('Total ₱9.00')).toBeTruthy();
+  expect(screen.getByLabelText('Total ₱9')).toBeTruthy();
 });
 
 test('cash shows the change and saves the seller name', async () => {
@@ -149,7 +149,7 @@ test('cash shows the change and saves the seller name', async () => {
   expect(screen.getByText('Not enough cash')).toBeTruthy();
   await fireEvent.press(screen.getByText('₱20'));
 
-  expect(await screen.findByText('Change ₱11.00')).toBeTruthy();
+  expect(await screen.findByText('Change ₱11')).toBeTruthy();
   expect(await store.recentSales()).toMatchObject([{ totalCentavos: 900, userName: 'Ana', items: '1 × Egg (piece)' }]);
 });
 
@@ -161,9 +161,9 @@ test('utang adds a new customer and asks before saving', async () => {
   await fireEvent.press(screen.getByText('Add new customer "Demo Suki"'));
   // Nothing is stored until the yes.
   expect(await store.listSuki()).toEqual([]);
-  expect(await screen.findByText("Put ₱9.00 on Demo Suki's utang?")).toBeTruthy();
+  expect(await screen.findByText("Put ₱9 on Demo Suki's utang?")).toBeTruthy();
   await fireEvent.press(screen.getByText('Yes, save as utang'));
-  expect(await screen.findByText('Utang saved · ₱9.00')).toBeTruthy();
+  expect(await screen.findByText('Utang saved · ₱9')).toBeTruthy();
   expect(screen.queryByText(/Demo Suki/)).toBeNull();
 
   expect(await store.listSuki()).toMatchObject([{ name: 'Demo Suki', owedCentavos: 900 }]);
@@ -174,7 +174,7 @@ test('utang adds a new customer and asks before saving', async () => {
   await screen.findByText('Demo Suki');
   expect(screen.queryByText(/owes/i)).toBeNull();
   await fireEvent.press(screen.getByText('Demo Suki'));
-  expect(screen.getByText('Owes ₱9.00 now, ₱18.00 after this.')).toBeTruthy();
+  expect(screen.getByText('Owes ₱9 now, ₱18 after this.')).toBeTruthy();
 });
 
 test('pressing Exact twice at once saves one sale, and the next scan starts fresh', async () => {
@@ -185,11 +185,11 @@ test('pressing Exact twice at once saves one sale, and the next scan starts fres
     void fireEvent.press(exact);
     void fireEvent.press(exact);
   });
-  expect(await screen.findByText('Change ₱0.00')).toBeTruthy();
+  expect(await screen.findByText('Change ₱0')).toBeTruthy();
   expect(await store.recentSales()).toHaveLength(1);
   expect(await stockOf('Egg')).toBe(-1);
 
   await scan();
-  expect(screen.queryByText('Change ₱0.00')).toBeNull();
-  expect(screen.getByText('Total ₱9.00')).toBeTruthy();
+  expect(screen.queryByText('Change ₱0')).toBeNull();
+  expect(screen.getByLabelText('Total ₱9')).toBeTruthy();
 });

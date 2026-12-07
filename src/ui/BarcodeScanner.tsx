@@ -3,10 +3,12 @@ import { useAudioPlayer } from 'expo-audio';
 import { CameraView, useCameraPermissions, type BarcodeType } from 'expo-camera';
 import * as Haptics from 'expo-haptics';
 import { useRef, useState, type ReactNode } from 'react';
-import { Linking, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Linking, Modal, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { createScanFilter } from '../logic/scanFilter';
+import { Text } from './Text';
+import { colors, height, radius } from './theme';
 
 const BARCODE_TYPES: BarcodeType[] = ['ean13', 'ean8', 'upc_a', 'upc_e', 'code128'];
 
@@ -83,9 +85,9 @@ export function BarcodeScanner({ onScanned, onClose, many, status, children, abo
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, padding: 16, gap: 12, backgroundColor: '#fff' },
-  title: { fontSize: 20, fontWeight: 'bold', color: '#000' },
+  screen: { flex: 1, padding: 16, gap: 12, backgroundColor: colors.background },
+  title: { fontSize: 16, fontWeight: 'bold', color: colors.ink },
   camera: { flex: 1, justifyContent: 'center' },
-  button: { minHeight: 56, justifyContent: 'center', alignItems: 'center', backgroundColor: '#0b5d1e', borderRadius: 8 },
-  buttonText: { color: '#fff', fontSize: 18, fontWeight: 'bold' },
+  button: { minHeight: height.main, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.green, borderRadius: radius.s },
+  buttonText: { color: colors.paper, fontSize: 16, fontWeight: 'bold' },
 });

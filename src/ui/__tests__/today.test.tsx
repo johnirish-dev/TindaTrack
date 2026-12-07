@@ -45,11 +45,11 @@ test('a suggested item can be checked off and taken back', async () => {
   await render(<ShoppingScreen store={store} />);
   await fireEvent.changeText(screen.getByLabelText('Budget'), '7');
   await fireEvent.press(screen.getByText('Suggest a list'));
-  expect(await screen.findByText('To buy · ₱7.00')).toBeTruthy();
+  expect(await screen.findByText('To buy · ₱7')).toBeTruthy();
   expect(screen.getByText(/estimate/)).toBeTruthy();
   await fireEvent.press(screen.getByText('Bought'));
   await fireEvent.press(await screen.findByText('Not bought'));
-  expect(await screen.findByText('To buy · ₱7.00')).toBeTruthy();
+  expect(await screen.findByText('To buy · ₱7')).toBeTruthy();
 });
 
 test('a new product is not saved without its cost', async () => {

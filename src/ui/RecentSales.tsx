@@ -1,11 +1,13 @@
 /** The latest sales, and undoing a wrong one with a reason. */
 import { useEffect, useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import type { Store } from '../db/store';
 import { formatPeso } from '../logic/money';
 import { manilaDay } from '../logic/time';
 import { BigButton, Sheet } from './Sheet';
+import { Text, TextInput } from './Text';
+import { colors, radius } from './theme';
 
 const REASONS = ['Wrong item or amount', 'Customer cancelled'];
 
@@ -56,7 +58,7 @@ export function UndoReason(props: {
       <TextInput
         accessibilityLabel="Other reason"
         placeholder="Other reason"
-        placeholderTextColor="#555"
+        placeholderTextColor={colors.muted}
         style={styles.input}
         value={other}
         onChangeText={setOther}
@@ -116,9 +118,9 @@ export function RecentSales(props: { store: Store; onUndone: (saleId: string) =>
 }
 
 const styles = StyleSheet.create({
-  sale: { gap: 4, borderBottomWidth: 1, borderColor: '#bbb', paddingBottom: 10 },
-  total: { fontSize: 22, fontWeight: 'bold', color: '#000' },
-  text: { fontSize: 16, color: '#333' },
-  input: { borderWidth: 2, borderColor: '#000', borderRadius: 8, padding: 12, fontSize: 20, color: '#000' },
-  warning: { fontSize: 18, fontWeight: 'bold', color: '#b00020' },
+  sale: { gap: 4, padding: 14, backgroundColor: colors.paper, borderRadius: radius.m },
+  total: { fontSize: 18, fontWeight: 'bold', color: colors.ink },
+  text: { fontSize: 16, color: colors.muted },
+  input: { borderWidth: 1.5, borderColor: colors.field, backgroundColor: colors.paper, borderRadius: radius.s, padding: 12, fontSize: 16, color: colors.ink },
+  warning: { fontSize: 16, fontWeight: 'bold', color: colors.danger },
 });

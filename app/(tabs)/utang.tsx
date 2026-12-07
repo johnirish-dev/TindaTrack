@@ -13,7 +13,7 @@ export default function Utang() {
   useFocusEffect(useCallback(() => setVisits((n) => n + 1), []));
 
   return (
-    <Screen title="Utang">
+    <Screen>
       <UtangScreen key={revision} store={store} refresh={visits} forgetCopies={() => forgetCopies(isDemo)} />
     </Screen>
   );

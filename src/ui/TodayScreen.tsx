@@ -1,12 +1,15 @@
 /** How the day went, and what is about to run out. */
 import { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 
 import type { Store } from '../db/store';
 import { runningOut } from '../logic/forecast';
 import { formatPeso } from '../logic/money';
 import { daysText, stockText } from './sellingText';
-import { BigButton } from './Sheet';
+import { cards } from './cards';
+import { Header, HeaderAction } from './Header';
+import { Text } from './Text';
+import { colors, digits, space } from './theme';
 
 type Report = Awaited<ReturnType<Store['dayReport']>>;
 type Item = Awaited<ReturnType<Store['outlook']>>[number];
@@ -25,59 +28,91 @@ export function TodayScreen({ store, refresh = 0, onShopping }: { store: Store; 
     })().catch((error) => setMessage(String(error)));
   }, [store, refresh]);
 
-  if (!report) return <Text style={styles.text}>{message || 'Please wait...'}</Text>;
+  const header = (
+    <Header title="Today">
+      <HeaderAction icon="list-outline" label="Shopping list" onPress={onShopping} />
+    </Header>
+  );
 
-  const line = (label: string, value: string) => (
-    <View style={styles.row}>
-      <Text style={[styles.text, styles.grow]}>{label}</Text>
-      <Text style={styles.figure}>{value}</Text>
+  if (!report) {
+    return (
+      <>
+        {header}
+        <Text style={cards.sub}>{message || 'Please wait...'}</Text>
+      </>
+    );
+  }
+
+  const figure = (label: string, value: string, index: number) => (
+    <View style={[styles.figure, index > 1 && cards.divide, index % 2 === 1 && styles.second]}>
+      <Text style={cards.sub}>{label}</Text>
+      <Text style={styles.value}>{value}</Text>
     </View>
   );
 
   return (
-    <ScrollView contentContainerStyle={styles.content}>
-      <BigButton label="Shopping list" onPress={onShopping} />
-      {line('Sales', formatPeso(report.salesCentavos))}
-      {line('Profit', formatPeso(report.profitCentavos))}
-      {report.productsWithoutCost > 0 && (
-        <Text style={styles.warning}>
-          {report.productsWithoutCost === 1 ? '1 item has' : `${report.productsWithoutCost} items have`} no cost, not
-          counted in profit
-        </Text>
-      )}
-      {line('Number of sales', String(report.salesCount))}
-      {line('Utang given', formatPeso(report.utangGivenCentavos))}
-      {line('Utang paid', formatPeso(report.utangPaidCentavos))}
-
-      <Text style={styles.heading}>Top items today</Text>
-      {report.top.length === 0 && <Text style={styles.text}>No sales yet today</Text>}
-      {report.top.map((item) => (
-        <View key={item.name} style={styles.row}>
-          <Text style={[styles.text, styles.grow]}>{item.name}</Text>
-          <Text style={styles.figure}>{formatPeso(item.total)}</Text>
+    <>
+      {header}
+      <ScrollView contentContainerStyle={styles.content}>
+        <View style={cards.card}>
+          <View style={cards.hero}>
+            <Text style={cards.sub}>Sales</Text>
+            <Text style={cards.money}>{formatPeso(report.salesCentavos)}</Text>
+          </View>
+          <View style={[styles.figures, cards.divide]}>
+            {figure('Profit', formatPeso(report.profitCentavos), 0)}
+            {figure('Number of sales', String(report.salesCount), 1)}
+            {figure('Utang given', formatPeso(report.utangGivenCentavos), 2)}
+            {figure('Utang paid', formatPeso(report.utangPaidCentavos), 3)}
+          </View>
         </View>
-      ))}
+        {report.productsWithoutCost > 0 && (
+          <Text style={[cards.tag, styles.note]}>
+            {report.productsWithoutCost === 1 ? '1 item has' : `${report.productsWithoutCost} items have`} no cost, not
+            counted in profit
+          </Text>
+        )}
 
-      <Text style={styles.heading}>Running out soon</Text>
-      {soon.length === 0 && <Text style={styles.text}>Nothing right now</Text>}
-      {soon.map((item) => (
-        <View key={item.id} style={styles.item}>
-          <Text style={styles.figure}>{item.name}</Text>
-          <Text style={styles.warning}>{stockText(item.stock, item.baseUnit)}</Text>
-          {item.stock > 0 && item.daysLeft !== null && <Text style={styles.text}>about {daysText(item.daysLeft)} left</Text>}
-        </View>
-      ))}
-    </ScrollView>
+        <Text style={cards.heading}>Top items today</Text>
+        {report.top.length === 0 && <Text style={cards.sub}>No sales yet today</Text>}
+        {report.top.length > 0 && (
+          <View style={cards.card}>
+            {report.top.map((item, index) => (
+              <View key={item.name} style={[cards.row, index > 0 && cards.divide]}>
+                <Text style={[cards.name, cards.grow]}>{item.name}</Text>
+                <Text style={cards.name}>{formatPeso(item.total)}</Text>
+              </View>
+            ))}
+          </View>
+        )}
+
+        <Text style={cards.heading}>Running out soon</Text>
+        {soon.length === 0 && <Text style={cards.sub}>Nothing right now</Text>}
+        {soon.length > 0 && (
+          <View style={cards.card}>
+            {soon.map((item, index) => (
+              <View key={item.id} style={[cards.row, index > 0 && cards.divide]}>
+                <View style={cards.grow}>
+                  <Text style={cards.name}>{item.name}</Text>
+                  {item.stock > 0 && item.daysLeft !== null && (
+                    <Text style={cards.sub}>about {daysText(item.daysLeft)} left</Text>
+                  )}
+                </View>
+                <Text style={cards.tag}>{stockText(item.stock, item.baseUnit)}</Text>
+              </View>
+            ))}
+          </View>
+        )}
+      </ScrollView>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  content: { gap: 8, paddingBottom: 32 },
-  row: { flexDirection: 'row', gap: 12, paddingVertical: 6, borderBottomWidth: 1, borderColor: '#bbb' },
-  grow: { flex: 1 },
-  item: { paddingVertical: 6, borderBottomWidth: 1, borderColor: '#bbb' },
-  heading: { fontSize: 22, fontWeight: 'bold', color: '#000', marginTop: 12 },
-  text: { fontSize: 19, color: '#000' },
-  figure: { fontSize: 20, fontWeight: 'bold', color: '#000' },
-  warning: { fontSize: 17, fontWeight: 'bold', color: '#b00020' },
+  content: { gap: space.s, paddingBottom: space.xl },
+  figures: { flexDirection: 'row', flexWrap: 'wrap' },
+  figure: { width: '50%', paddingHorizontal: space.l, paddingVertical: space.m },
+  second: { borderLeftWidth: 1, borderLeftColor: colors.line },
+  value: { fontSize: 20, lineHeight: 28, fontWeight: 'bold', ...digits },
+  note: { alignSelf: 'flex-start' },
 });

@@ -1,26 +1,23 @@
 /** A full-screen panel over the current screen, with large buttons. */
 import type { ReactNode } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import { Modal, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { colors, pressedStyle, radius, space } from './theme';
+import { Press } from './Press';
+import { colors, height, radius, space } from './theme';
+import { Text } from './Text';
 
 export function BigButton(props: { label: string; onPress: () => void; plain?: boolean; disabled?: boolean }) {
   return (
-    <Pressable
+    <Press
       accessibilityRole="button"
       disabled={props.disabled}
       accessibilityState={{ disabled: props.disabled }}
-      style={({ pressed }) => [
-        styles.button,
-        props.plain && styles.plain,
-        props.disabled && styles.off,
-        pressed && pressedStyle,
-      ]}
+      style={[styles.button, props.plain && styles.plain]}
       onPress={props.onPress}
     >
       <Text style={[styles.text, props.plain && styles.plainText]}>{props.label}</Text>
-    </Pressable>
+    </Press>
   );
 }
 
@@ -38,19 +35,18 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.paper },
-  content: { padding: space.l, gap: space.m },
-  title: { fontSize: 26, fontWeight: 'bold', color: colors.ink },
+  screen: { flex: 1, backgroundColor: colors.background },
+  content: { padding: space.l, gap: space.s },
+  title: { fontSize: 22, fontWeight: 'bold', color: colors.ink },
   button: {
-    minHeight: 56,
+    minHeight: height.other,
     justifyContent: 'center',
     alignItems: 'center',
     backgroundColor: colors.green,
     borderRadius: radius.s,
     paddingHorizontal: space.l,
   },
-  plain: { backgroundColor: colors.paper, borderWidth: 2, borderColor: colors.green },
-  off: { opacity: 0.4 },
-  text: { color: colors.paper, fontSize: 19, fontWeight: 'bold', textAlign: 'center' },
-  plainText: { color: colors.green },
+  plain: { backgroundColor: colors.tint },
+  text: { color: colors.paper, fontSize: 16, fontWeight: 'bold', textAlign: 'center' },
+  plainText: { color: colors.greenDeep },
 });

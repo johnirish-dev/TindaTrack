@@ -3,7 +3,7 @@
  * suggests; a price changes when the person taps one.
  */
 import { useEffect, useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import type { Store } from '../db/store';
 import { divideRounded, formatPeso, parsePeso } from '../logic/money';
@@ -12,6 +12,8 @@ import { isBelowCost, PROFIT_PERCENTS, suggestedPrice } from '../logic/pricing';
 import { needsNewPrice } from '../logic/restock';
 import { confirm } from './confirm';
 import { BigButton } from './Sheet';
+import { Text, TextInput } from './Text';
+import { colors, radius } from './theme';
 
 type Row = {
   unitId: string;
@@ -104,7 +106,7 @@ export function PriceSuggestions({ store, productIds }: { store: Store; productI
                 style={styles.input}
                 value={own[row.unitId] ?? ''}
                 placeholder="Your own price"
-                placeholderTextColor="#555"
+                placeholderTextColor={colors.muted}
                 keyboardType="decimal-pad"
                 onChangeText={(text) => setOwn((before) => ({ ...before, [row.unitId]: text }))}
               />
@@ -120,11 +122,11 @@ export function PriceSuggestions({ store, productIds }: { store: Store; productI
 
 const styles = StyleSheet.create({
   box: { gap: 10 },
-  heading: { fontSize: 20, fontWeight: 'bold', color: '#000' },
-  row: { gap: 6, borderBottomWidth: 1, borderColor: '#bbb', paddingBottom: 10 },
-  name: { fontSize: 19, fontWeight: 'bold', color: '#000' },
-  text: { fontSize: 17, color: '#000' },
-  input: { borderWidth: 2, borderColor: '#000', borderRadius: 8, padding: 10, fontSize: 19, color: '#000' },
-  done: { fontSize: 18, fontWeight: 'bold', color: '#0b5d1e' },
-  warning: { fontSize: 18, fontWeight: 'bold', color: '#b00020' },
+  heading: { fontSize: 16, fontWeight: 'bold', color: colors.ink },
+  row: { gap: 6, padding: 14, backgroundColor: colors.paper, borderRadius: radius.m },
+  name: { fontSize: 16, fontWeight: 'bold', color: colors.ink },
+  text: { fontSize: 16, color: colors.ink },
+  input: { borderWidth: 1.5, borderColor: colors.field, backgroundColor: colors.paper, borderRadius: radius.s, padding: 10, fontSize: 16, color: colors.ink },
+  done: { fontSize: 16, fontWeight: 'bold', color: colors.green },
+  warning: { fontSize: 16, fontWeight: 'bold', color: colors.danger },
 });

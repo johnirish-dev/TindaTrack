@@ -1,7 +1,8 @@
 /** Benta: build a sale by scanning, searching or tapping a button. */
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useRef, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Modal, ScrollView, StyleSheet, View } from 'react-native';
+import Animated, { FadeIn, FadeInDown, FadeOut, LinearTransition } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { CART, type Store } from '../db/store';
@@ -11,12 +12,14 @@ import { changeFor, type SellOption } from '../logic/selling';
 import { BarcodeScanner } from './BarcodeScanner';
 import { confirm } from './confirm';
 import { CashSheet, UtangSheet } from './Payment';
+import { Press } from './Press';
 import { PriceCheck } from './PriceCheck';
 import { QuickAdd } from './QuickAdd';
 import { RecentSales, UndoSale } from './RecentSales';
 import { BigButton } from './Sheet';
 import { SizeChooser, type SellUnit } from './SizeChooser';
-import { colors, digits, pressedStyle, radius, space, text } from './theme';
+import { colors, digits, height, radius, space, text } from './theme';
+import { Text, TextInput } from './Text';
 
 export const SELLER = 'sellerName';
 
@@ -218,86 +221,132 @@ export function SellScreen({ store, focusKey }: { store: Store; focusKey: number
     ...units.filter((u) => u.baseUnit === 'piece' && u.quickButton),
   ];
 
-  const tile = (key: string, title: string, detail: string, onPress: () => void) => (
-    <Pressable
-      key={key}
-      accessibilityRole="button"
-      style={({ pressed }) => [styles.tile, pressed && pressedStyle]}
-      onPress={onPress}
-    >
-      <Text style={styles.tileText} numberOfLines={2}>
-        {title}
-      </Text>
-      <Text style={styles.tileDetail}>{detail}</Text>
-    </Pressable>
+  /** − number +, in the same place on every box. The number can be typed. */
+  const stepper = (line: CartLine) => (
+    <Animated.View entering={FadeIn.duration(160)} style={styles.stepper}>
+      <Press
+        accessibilityRole="button"
+        accessibilityLabel={`Less ${line.name} ${line.label}`}
+        style={styles.step}
+        hitSlop={{ top: 8, bottom: 8 }}
+        onPress={() => keep(setCount(cartNow.current, line.key, line.count - 1))}
+      >
+        <Ionicons name="remove" size={18} color={colors.paper} />
+      </Press>
+      <Count line={line} onChange={(count) => keep(setCount(cartNow.current, line.key, count))} />
+      <Press
+        accessibilityRole="button"
+        accessibilityLabel={`More ${line.name} ${line.label}`}
+        style={styles.step}
+        hitSlop={{ top: 8, bottom: 8 }}
+        onPress={() => keep(setCount(cartNow.current, line.key, line.count + 1))}
+      >
+        <Ionicons name="add" size={18} color={colors.paper} />
+      </Press>
+    </Animated.View>
   );
+
+  /** A box that adds on tap. Once its item is in the sale it carries the stepper. */
+  const tile = (key: string, title: string, detail: string, onPress: () => void, line?: CartLine) => (
+    <View key={key} style={[styles.tile, line && styles.picked]}>
+      <Press accessibilityRole="button" style={styles.hit} onPress={onPress}>
+        <Text style={styles.tileText} numberOfLines={2}>
+          {title}
+        </Text>
+        <Text style={detail.startsWith('₱') ? styles.tilePrice : styles.tileHint}>{detail}</Text>
+      </Press>
+      {line ? (
+        stepper(line)
+      ) : (
+        <Press accessibilityRole="button" accessibilityLabel={`Add ${title}`} style={styles.add} hitSlop={8} onPress={onPress}>
+          <Ionicons name="add" size={18} color={colors.greenDeep} />
+        </Press>
+      )}
+    </View>
+  );
+
+  const lineFor = (unit: SellUnit) =>
+    unit.baseUnit === 'piece' ? cart.find((line) => line.key === keyOf(unit.productId, unit)) : undefined;
+  const onButtons = new Set(buttons.map((unit) => lineFor(unit)?.key));
+  // Scanned, searched and loose items have no button: they get a box of their own.
+  const others = cart.filter((line) => !onButtons.has(line.key));
+  const count = cart.reduce((sum, line) => sum + line.count, 0);
 
   return (
     <View style={styles.screen}>
-      {sold && (
-        <View style={styles.sold}>
-          <Text style={styles.total}>{sold.title}</Text>
-          <Text style={styles.note}>{sold.detail}</Text>
-          <BigButton plain label="Undo this sale" onPress={() => setUndoing(true)} />
-        </View>
-      )}
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Pressable
+      <View style={styles.top}>
+        <Text style={styles.heading}>Benta</Text>
+        <Press accessibilityRole="button" style={styles.action} onPress={() => setChecking(true)}>
+          <Ionicons name="pricetag-outline" size={20} color={colors.greenDeep} />
+          <Text style={styles.actionText}>Price check</Text>
+        </Press>
+        <Press
           accessibilityRole="button"
-          style={({ pressed }) => [styles.main, pressed && pressedStyle]}
+          accessibilityLabel="Recent sales"
+          style={styles.action}
+          onPress={() => setHistory(true)}
+        >
+          <Ionicons name="time-outline" size={24} color={colors.greenDeep} />
+        </Press>
+      </View>
+      <View style={styles.find}>
+        <View style={styles.search}>
+          <Ionicons name="search" size={20} color={colors.muted} />
+          <TextInput
+            style={styles.searchText}
+            value={search}
+            onChangeText={setSearch}
+            placeholder="Search by name"
+            autoCorrect={false}
+          />
+        </View>
+        <Press
+          accessibilityRole="button"
+          style={styles.scan}
           onPress={() => {
             setScanNote('');
             setCamera(true);
           }}
         >
-          <Ionicons name="barcode-outline" size={32} color={colors.paper} />
-          <Text style={styles.mainText}>Scan</Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" style={styles.link} onPress={() => setChecking(true)}>
-          <Text style={styles.linkText}>Price check (no sale)</Text>
-        </Pressable>
-        <TextInput
-          style={styles.input}
-          value={search}
-          onChangeText={setSearch}
-          placeholder="Search by name"
-          placeholderTextColor="#555"
-          autoCorrect={false}
-        />
-        <View style={styles.tiles}>
-          {results.map((p) => tile(p.productId, p.name, 'Add', () => pick(p.productId)))}
-        </View>
+          <Ionicons name="barcode-outline" size={24} color={colors.paper} />
+          <Text style={styles.scanText}>Scan</Text>
+        </Press>
+      </View>
+      {sold && (
+        <Animated.View entering={FadeInDown.duration(220)} style={styles.sold}>
+          <Text style={styles.total}>{sold.title}</Text>
+          <Text style={styles.note}>{sold.detail}</Text>
+          <BigButton plain label="Undo this sale" onPress={() => setUndoing(true)} />
+        </Animated.View>
+      )}
+      <ScrollView style={styles.grow} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         {!!message && <Text style={styles.warning}>{message}</Text>}
-        {cart.length === 0 && !wanted && <Text style={styles.empty}>Scan or tap an item to start a sale.</Text>}
-
-        {cart.map((line) => (
-          <View key={line.key} style={styles.line}>
-            <View style={styles.grow}>
-              <Text style={styles.name}>{line.name}</Text>
-              <Text style={styles.note}>
-                {line.label} · {formatPeso(line.priceCentavos * line.count)}
-              </Text>
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Less ${line.name} ${line.label}`}
-              style={styles.step}
-              onPress={() => keep(setCount(cartNow.current, line.key, line.count - 1))}
-            >
-              <Text style={styles.stepText}>−</Text>
-            </Pressable>
-            <Count line={line} onChange={(count) => keep(setCount(cartNow.current, line.key, count))} />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`More ${line.name} ${line.label}`}
-              style={styles.step}
-              onPress={() => keep(setCount(cartNow.current, line.key, line.count + 1))}
-            >
-              <Text style={styles.stepText}>+</Text>
-            </Pressable>
+        {!!wanted && (
+          <View style={styles.tiles}>
+            {results.map((p) => tile(p.productId, p.name, 'Add', () => pick(p.productId)))}
           </View>
-        ))}
-
+        )}
+        <View style={styles.tiles}>
+          {others.map((line) => (
+            <Animated.View
+              key={line.key}
+              entering={FadeIn.duration(180)}
+              exiting={FadeOut.duration(120)}
+              layout={LinearTransition.duration(180)}
+              style={[styles.tile, styles.picked]}
+            >
+              <View style={styles.hit}>
+                <Text style={styles.tileText} numberOfLines={2}>
+                  {line.name}
+                </Text>
+                <Text style={styles.lineDetail}>
+                  {line.label} · {formatPeso(line.priceCentavos * line.count)}
+                </Text>
+              </View>
+              {stepper(line)}
+            </Animated.View>
+          ))}
+        </View>
         <View style={styles.tiles}>
           {buttons.map((unit) =>
             unit.baseUnit === 'gram'
@@ -307,10 +356,10 @@ export function SellScreen({ store, focusKey }: { store: Store; focusKey: number
                   unit.baseQty === 1 ? unit.name : `${unit.name} (${unit.label})`,
                   formatPeso(unit.priceCentavos),
                   () => add(unit.productId, unit),
+                  lineFor(unit),
                 ),
           )}
         </View>
-
         <TextInput
           style={styles.input}
           value={code}
@@ -322,36 +371,45 @@ export function SellScreen({ store, focusKey }: { store: Store; focusKey: number
           }}
           submitBehavior="submit"
           placeholder="Tap here for an external scanner"
-          placeholderTextColor="#555"
           autoCorrect={false}
         />
       </ScrollView>
 
       {/* The counter: what to collect, then how it is paid. */}
       <View style={styles.counter}>
-        <Text style={styles.counterTotal}>Total {formatPeso(cartTotal(cart))}</Text>
-        <Pressable
-          accessibilityRole="button"
-          style={({ pressed }) => [styles.counterButton, pressed && pressedStyle]}
-          onPress={cart.length > 0 ? clear : () => setHistory(true)}
-        >
-          <Text style={styles.counterButtonText}>{cart.length > 0 ? 'Clear' : 'Recent sales'}</Text>
-        </Pressable>
-      </View>
-
-      {cart.length > 0 && (
-        <View style={styles.pay}>
-          <View style={styles.exact}>
-            <BigButton label="Exact" onPress={() => sell('cash', { cashCentavos: cartTotal(cartNow.current) })} />
-          </View>
-          <View style={styles.grow}>
-            <BigButton plain label="Cash" onPress={() => setPaying('cash')} />
-          </View>
-          <View style={styles.grow}>
-            <BigButton plain label="Utang" onPress={() => setPaying('utang')} />
-          </View>
+        <View style={styles.sum}>
+          {cart.length > 0 ? (
+            <View style={styles.left}>
+              <Text style={styles.note}>{count === 1 ? '1 item' : `${count} items`}</Text>
+              <Press accessibilityRole="button" style={styles.action} onPress={clear}>
+                <Text style={styles.actionText}>Clear</Text>
+              </Press>
+            </View>
+          ) : (
+            <Text style={styles.note}>No items yet</Text>
+          )}
+          <Text accessibilityLabel={`Total ${formatPeso(cartTotal(cart))}`} style={styles.counterTotal}>
+            {formatPeso(cartTotal(cart))}
+          </Text>
         </View>
-      )}
+        {cart.length > 0 && (
+          <View style={styles.pay}>
+            <Press
+              accessibilityRole="button"
+              style={[styles.payButton, styles.exact]}
+              onPress={() => sell('cash', { cashCentavos: cartTotal(cartNow.current) })}
+            >
+              <Text style={styles.exactText}>Exact</Text>
+            </Press>
+            <Press accessibilityRole="button" style={styles.payButton} onPress={() => setPaying('cash')}>
+              <Text style={styles.payText}>Cash</Text>
+            </Press>
+            <Press accessibilityRole="button" style={styles.payButton} onPress={() => setPaying('utang')}>
+              <Text style={styles.payText}>Utang</Text>
+            </Press>
+          </View>
+        )}
+      </View>
 
       {paying === 'cash' && (
         <CashSheet
@@ -401,11 +459,11 @@ export function SellScreen({ store, focusKey }: { store: Store; focusKey: number
       )}
       {newCode !== null && (
         <Modal visible animationType="slide" onRequestClose={() => setNewCode(null)}>
-          <SafeAreaView style={styles.screen}>
+          <SafeAreaView style={styles.modal}>
             <QuickAdd store={store} barcode={newCode} onDone={quickAdded} />
-            <Pressable accessibilityRole="button" style={styles.clear} onPress={() => setNewCode(null)}>
+            <Press accessibilityRole="button" style={styles.clear} onPress={() => setNewCode(null)}>
               <Text style={styles.clearText}>Cancel</Text>
-            </Pressable>
+            </Press>
           </SafeAreaView>
         </Modal>
       )}
@@ -413,44 +471,47 @@ export function SellScreen({ store, focusKey }: { store: Store; focusKey: number
   );
 }
 
+// 4dp grid: 16 at the edges (from Screen), 8 between things, 48 for every control.
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.paper },
-  content: { gap: space.m, paddingBottom: space.l },
-  main: { flexDirection: 'row', gap: space.m, minHeight: 68, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.green, borderRadius: radius.m },
-  mainText: { color: colors.paper, fontSize: 24, fontWeight: 'bold' },
-  link: { minHeight: 48, justifyContent: 'center', alignSelf: 'center', paddingHorizontal: space.l },
-  linkText: { color: colors.green, fontSize: text.body, fontWeight: 'bold', textDecorationLine: 'underline' },
-  input: { borderWidth: 1.5, borderColor: colors.field, borderRadius: radius.s, padding: space.m, fontSize: 18, color: colors.ink },
-  empty: { fontSize: text.body, color: colors.muted, textAlign: 'center', paddingVertical: space.s },
-  line: { flexDirection: 'row', alignItems: 'center', gap: space.s, paddingVertical: space.m, borderBottomWidth: 1, borderColor: colors.line },
+  screen: { flex: 1 },
+  modal: { flex: 1, backgroundColor: colors.background },
+  top: { flexDirection: 'row', alignItems: 'center', minHeight: height.other },
+  heading: { flex: 1, fontSize: 22, fontWeight: 'bold' },
+  action: { flexDirection: 'row', gap: space.s, minWidth: height.other, minHeight: height.other, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.m },
+  actionText: { fontSize: text.small, fontWeight: '600', color: colors.greenDeep },
+  find: { flexDirection: 'row', gap: space.s, marginTop: space.s, marginBottom: space.m },
+  search: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.s, minHeight: height.other, paddingHorizontal: space.m, backgroundColor: colors.paper, borderWidth: 1, borderColor: colors.line, borderRadius: radius.s },
+  searchText: { flex: 1, padding: 0, fontSize: text.body },
+  input: { minHeight: height.other, borderWidth: 1, borderColor: colors.field, backgroundColor: colors.paper, borderRadius: radius.s, paddingHorizontal: space.m, fontSize: text.body },
+  scan: { flexDirection: 'row', gap: space.s, minHeight: height.other, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.l, backgroundColor: colors.green, borderRadius: radius.s },
+  scanText: { color: colors.paper, fontSize: text.body, fontWeight: 'bold' },
   grow: { flex: 1 },
-  name: { fontSize: 19, fontWeight: 'bold', color: colors.ink },
-  note: { fontSize: text.body, color: colors.muted, ...digits },
-  step: { width: 52, height: 52, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.tint, borderRadius: 26 },
-  stepText: { color: colors.greenDeep, fontSize: 26, fontWeight: 'bold' },
-  count: { width: 60, borderBottomWidth: 2, borderColor: colors.field, textAlign: 'center', fontSize: 22, fontWeight: 'bold', color: colors.ink },
-  tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: space.s },
-  tile: { width: '48%', flexGrow: 1, minHeight: 76, justifyContent: 'space-between', gap: space.xs, padding: space.m, backgroundColor: colors.tint, borderRadius: radius.m },
-  tileText: { fontSize: text.body, fontWeight: 'bold', color: colors.ink },
-  tileDetail: { fontSize: text.body, fontWeight: 'bold', color: colors.green, ...digits },
-  warning: { fontSize: 18, fontWeight: 'bold', color: colors.danger },
+  content: { gap: space.s, paddingBottom: space.l },
+  tiles: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: space.s },
+  tile: { width: '48.7%', minHeight: 120, padding: 6, backgroundColor: colors.paper, borderWidth: 2, borderColor: colors.paper, borderRadius: radius.m },
+  picked: { backgroundColor: colors.tint, borderColor: colors.green },
+  hit: { flexGrow: 1, paddingHorizontal: space.xs, paddingTop: space.xs },
+  tileText: { fontSize: text.small, lineHeight: 20, minHeight: 40, color: colors.muted },
+  tilePrice: { fontSize: 18, lineHeight: 24, fontWeight: 'bold', ...digits },
+  tileHint: { fontSize: text.small, lineHeight: 24, fontWeight: '600', color: colors.green },
+  lineDetail: { fontSize: text.small, lineHeight: 24, fontWeight: 'bold', ...digits },
+  add: { alignSelf: 'flex-end', width: 36, height: 32, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.tint, borderRadius: 8 },
+  stepper: { alignSelf: 'flex-end', width: 112, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: colors.green, borderRadius: 8 },
+  step: { width: 36, height: 32, alignItems: 'center', justifyContent: 'center' },
+  count: { flex: 1, height: 32, padding: 0, textAlign: 'center', fontSize: 16, fontWeight: 'bold', color: colors.paper, ...digits },
+  note: { fontSize: text.small, fontWeight: '600', color: colors.muted, ...digits },
+  warning: { fontSize: text.body, fontWeight: 'bold', color: colors.danger },
   sold: { gap: space.s, padding: space.m, marginBottom: space.s, backgroundColor: colors.tint, borderRadius: radius.m },
   total: { fontSize: text.money, fontWeight: 'bold', color: colors.greenDeep, ...digits },
-  counter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: space.m,
-    marginHorizontal: -space.l,
-    paddingHorizontal: space.l,
-    paddingVertical: space.m,
-    backgroundColor: colors.greenDeep,
-  },
-  counterTotal: { flex: 1, fontSize: text.money, fontWeight: 'bold', color: colors.paper, ...digits },
-  counterButton: { minHeight: 48, justifyContent: 'center', borderWidth: 2, borderColor: colors.paper, borderRadius: radius.s, paddingHorizontal: space.l },
-  counterButtonText: { color: colors.paper, fontSize: text.body, fontWeight: 'bold' },
-  pay: { flexDirection: 'row', gap: space.s, paddingVertical: space.s },
-  exact: { flex: 1.4 },
-  clear: { minHeight: 52, justifyContent: 'center', alignItems: 'center', borderWidth: 2, borderColor: colors.green, borderRadius: radius.s, paddingHorizontal: 20 },
-  clearText: { color: colors.green, fontSize: 18, fontWeight: 'bold' },
+  counter: { marginHorizontal: -space.l, paddingHorizontal: space.l, paddingTop: space.s, paddingBottom: space.m, backgroundColor: colors.paper, borderTopWidth: 1, borderColor: colors.line },
+  sum: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: height.other },
+  left: { flexDirection: 'row', alignItems: 'center' },
+  counterTotal: { fontSize: 30, fontWeight: '800', ...digits },
+  pay: { flexDirection: 'row', gap: space.s },
+  payButton: { flex: 1, minHeight: height.other, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.tint, borderRadius: radius.s },
+  payText: { fontSize: text.body, fontWeight: 'bold', color: colors.greenDeep },
+  exact: { flex: 1.5, backgroundColor: colors.gold },
+  exactText: { fontSize: text.body, fontWeight: 'bold', color: colors.onGold },
+  clear: { minHeight: height.other, justifyContent: 'center', alignItems: 'center', borderWidth: 2, borderColor: colors.green, borderRadius: radius.s, paddingHorizontal: 20 },
+  clearText: { color: colors.green, fontSize: 16, fontWeight: 'bold' },
 });

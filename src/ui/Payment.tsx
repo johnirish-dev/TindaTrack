@@ -1,10 +1,12 @@
 /** Taking payment: cash with change, or utang for a named customer. */
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, TextInput } from 'react-native';
+import { StyleSheet } from 'react-native';
 
 import type { Store } from '../db/store';
 import { formatPeso, parsePeso } from '../logic/money';
 import { BigButton, Sheet } from './Sheet';
+import { Text, TextInput } from './Text';
+import { colors, radius } from './theme';
 
 const BILLS = [20, 50, 100, 200, 500, 1000];
 
@@ -20,7 +22,7 @@ export function CashSheet(props: { totalCentavos: number; onPay: (cashCentavos: 
       <TextInput
         accessibilityLabel="Other amount"
         placeholder="Other amount"
-        placeholderTextColor="#555"
+        placeholderTextColor={colors.muted}
         style={styles.input}
         value={typed}
         onChangeText={setTyped}
@@ -95,7 +97,7 @@ export function UtangSheet(props: {
       <TextInput
         accessibilityLabel="Customer name"
         placeholder="Search or type a new name"
-        placeholderTextColor="#555"
+        placeholderTextColor={colors.muted}
         style={styles.input}
         value={typed}
         onChangeText={setTyped}
@@ -118,7 +120,7 @@ export function UtangSheet(props: {
 }
 
 const styles = StyleSheet.create({
-  text: { fontSize: 18, color: '#000' },
-  input: { borderWidth: 2, borderColor: '#000', borderRadius: 8, padding: 12, fontSize: 20, color: '#000' },
-  warning: { fontSize: 18, fontWeight: 'bold', color: '#b00020' },
+  text: { fontSize: 16, color: colors.ink },
+  input: { borderWidth: 1.5, borderColor: colors.field, backgroundColor: colors.paper, borderRadius: radius.s, padding: 12, fontSize: 16, color: colors.ink },
+  warning: { fontSize: 16, fontWeight: 'bold', color: colors.danger },
 });

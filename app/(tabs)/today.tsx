@@ -13,7 +13,7 @@ export default function Today() {
   useFocusEffect(useCallback(() => setVisits((n) => n + 1), []));
 
   return (
-    <Screen title="Today">
+    <Screen>
       <TodayScreen key={revision} store={store} refresh={visits} onShopping={() => router.push('/shopping')} />
     </Screen>
   );

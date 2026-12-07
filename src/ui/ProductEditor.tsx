@@ -1,6 +1,6 @@
 /** The form for adding or changing a product. */
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type KeyboardTypeOptions } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, View, type KeyboardTypeOptions } from 'react-native';
 
 import type { Store } from '../db/store';
 import { formatPeso, parsePeso } from '../logic/money';
@@ -21,6 +21,8 @@ import {
 import { BarcodeScanner } from './BarcodeScanner';
 import { confirm } from './confirm';
 import { sellingText } from './sellingText';
+import { Text, TextInput } from './Text';
+import { colors, height, radius } from './theme';
 
 const LOOSE_SIZES = [
   ['1/4 kilo', '0.25'],
@@ -306,18 +308,18 @@ export function ProductEditor({ store, productId, onDone }: Props) {
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 10, paddingBottom: 48 },
   field: { gap: 4 },
-  label: { fontSize: 16, color: '#000' },
-  input: { borderWidth: 2, borderColor: '#000', borderRadius: 8, padding: 10, fontSize: 18, color: '#000' },
+  label: { fontSize: 16, color: colors.ink },
+  input: { borderWidth: 1.5, borderColor: colors.field, backgroundColor: colors.paper, borderRadius: radius.s, padding: 10, fontSize: 16, color: colors.ink },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  choice: { minHeight: 48, justifyContent: 'center', borderWidth: 2, borderColor: '#0b5d1e', borderRadius: 8, paddingHorizontal: 12 },
-  chosen: { backgroundColor: '#0b5d1e' },
-  choiceText: { fontSize: 16, fontWeight: 'bold', color: '#0b5d1e', textAlign: 'center' },
-  chosenText: { color: '#fff' },
-  heading: { fontSize: 20, fontWeight: 'bold', color: '#000', marginTop: 8 },
-  card: { gap: 8, borderWidth: 1, borderColor: '#888', borderRadius: 8, padding: 10 },
-  note: { fontSize: 16, color: '#333' },
-  warning: { fontSize: 18, fontWeight: 'bold', color: '#b00020' },
-  message: { fontSize: 18, color: '#000', padding: 16 },
-  save: { minHeight: 56, justifyContent: 'center', alignItems: 'center', backgroundColor: '#0b5d1e', borderRadius: 8 },
-  saveText: { color: '#fff', fontSize: 20, fontWeight: 'bold' },
+  choice: { minHeight: 48, justifyContent: 'center', borderWidth: 2, borderColor: colors.green, borderRadius: radius.s, paddingHorizontal: 12 },
+  chosen: { backgroundColor: colors.green },
+  choiceText: { fontSize: 16, fontWeight: 'bold', color: colors.green, textAlign: 'center' },
+  chosenText: { color: colors.paper },
+  heading: { fontSize: 16, fontWeight: 'bold', color: colors.ink, marginTop: 8 },
+  card: { gap: 8, backgroundColor: colors.paper, borderRadius: radius.m, padding: 10 },
+  note: { fontSize: 16, color: colors.muted },
+  warning: { fontSize: 16, fontWeight: 'bold', color: colors.danger },
+  message: { fontSize: 16, color: colors.ink, padding: 16 },
+  save: { minHeight: height.main, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.green, borderRadius: radius.s },
+  saveText: { color: colors.paper, fontSize: 16, fontWeight: 'bold' },
 });
