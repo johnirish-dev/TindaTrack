@@ -4,7 +4,7 @@ import { describe, expect, test } from '@jest/globals';
 import { parsePeso } from '../money';
 import { suggestedPrice } from '../pricing';
 import { optionForAmount, optionForQuantity } from '../selling';
-import { setItem, suggestList } from '../shopping';
+import { suggestList } from '../shopping';
 import { costOf, inventoryOf, type Movement } from '../stock';
 import { reversalOf } from '../undo';
 
@@ -61,14 +61,10 @@ describe('selling', () => {
 });
 
 describe('shopping list input', () => {
-  const noodles = { productId: 'n', stock: 0, avgPerDay: 4, lowStockQty: 0, packQty: 12, packCostCentavos: 15000 };
+  const noodles = { productId: 'n', stock: 0, avgPerDay: 4, lowStockQty: 0, packQty: 12, packCostCentavos: 15000, profitPerUnit: 1 };
 
   test('one pack size per product', () => {
     expect(() => suggestList([noodles, { ...noodles, packQty: 1 }], 20000)).toThrow();
-  });
-
-  test('a pack must hold something', () => {
-    expect(() => setItem([], { productId: 'n', packs: 1, packQty: 0, packCostCentavos: 1 })).toThrow();
   });
 });
 

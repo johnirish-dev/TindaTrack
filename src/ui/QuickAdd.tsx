@@ -63,7 +63,7 @@ export function QuickAdd({ store, barcode, onDone, noStock }: Props) {
 
   return (
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <Text style={styles.label}>New barcode: {barcode}</Text>
+      {!!barcode && <Text style={styles.label}>New barcode: {barcode}</Text>}
       {field('Name', name, setName)}
       {(['piece', 'gram'] as BaseUnit[]).map((unit) => (
         <Pressable

@@ -1,12 +1,11 @@
-/** Screen tests for Today, the shopping list and the cost rule. */
+/** Screen tests for Reports and the cost rule. */
 import { beforeEach, expect, jest, test } from '@jest/globals';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import { openStore, type Store } from '../../db/store';
 import { memoryDb } from '../../db/testing/nodeDb';
 import { ProductEditor } from '../ProductEditor';
-import { ShoppingScreen } from '../ShoppingScreen';
-import { TodayScreen } from '../TodayScreen';
+import { ReportsScreen } from '../ReportsScreen';
 
 jest.mock('expo-camera', () => ({ useCameraPermissions: () => [{ granted: true }, jest.fn()], CameraView: () => null }));
 jest.mock('expo-audio', () => ({ useAudioPlayer: () => ({ seekTo: jest.fn(), play: jest.fn() }) }));
@@ -31,25 +30,14 @@ const addEgg = () =>
     opening: { qty: 2, paidCentavos: 1400 },
   });
 
-test('Today shows a low item and opens the shopping list', async () => {
+test('Reports changes range and lists what is running out', async () => {
   await addEgg();
-  const open = jest.fn();
-  await render(<TodayScreen store={store} onShopping={open} />);
+  await render(<ReportsScreen store={store} />);
+  expect(await screen.findByText('Last 7 days')).toBeTruthy();
+  await fireEvent.press(screen.getByText('Today'));
+  expect(await screen.findByText('Through the day')).toBeTruthy();
+  await fireEvent.press(screen.getByText('Running out (1)'));
   expect(await screen.findByText('2 pieces in stock')).toBeTruthy();
-  await fireEvent.press(screen.getByText('Shopping list'));
-  expect(open).toHaveBeenCalled();
-});
-
-test('a suggested item can be checked off and taken back', async () => {
-  await addEgg();
-  await render(<ShoppingScreen store={store} />);
-  await fireEvent.changeText(screen.getByLabelText('Budget'), '7');
-  await fireEvent.press(screen.getByText('Suggest a list'));
-  expect(await screen.findByText('To buy · ₱7')).toBeTruthy();
-  expect(screen.getByText(/estimate/)).toBeTruthy();
-  await fireEvent.press(screen.getByText('Bought'));
-  await fireEvent.press(await screen.findByText('Not bought'));
-  expect(await screen.findByText('To buy · ₱7')).toBeTruthy();
 });
 
 test('a new product is not saved without its cost', async () => {

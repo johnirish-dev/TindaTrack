@@ -6,8 +6,9 @@ import { normalizeBarcode } from '../logic/barcode';
 import { forecast, openDays } from '../logic/forecast';
 import { assertWhole } from '../logic/money';
 import { applyMovement, costOf, inventoryOf, type Inventory, type Movement } from '../logic/stock';
-import { suggestList } from '../logic/shopping';
-import { dayBounds, manilaDay } from '../logic/time';
+import { series, type Amount } from '../logic/reports';
+import { costOf as shareOf, stillNeeded, suggestList } from '../logic/shopping';
+import { addDays, dayBounds, manilaDay } from '../logic/time';
 import { reversalOf } from '../logic/undo';
 import {
   assertCanUndo,
@@ -39,6 +40,9 @@ const ERASED = 'Erased';
 const ERASED_NAME = 'Erased customer';
 /** Set while erased text may still sit in unused space in the database file. */
 const CLEANUP = 'cleanupPending';
+
+/** Marks a pack size that was changed for one purchase only. */
+export const ONE_OFF = 'other size';
 
 export type Options = { newId: () => string; now: () => number };
 
@@ -255,30 +259,87 @@ export async function openStore(db: Db, { newId, now }: Options) {
        JOIN restocks r ON r.id = l.restockId WHERE r.voidedAt IS NULL AND r.deletedAt IS NULL
        ORDER BY r.at, r.seq, l.seq`,
     );
-    const lastPack = new Map(bought.map((line) => [line.productId, line]));
+    const lastBought = new Map(bought.map((line) => [line.productId, line]));
+    // The usual pack: a size changed for one purchase does not replace it.
+    const usual = new Map(bought.filter((line) => line.label !== ONE_OFF).map((line) => [line.productId, line]));
     const buying = await db.all<{ productId: string; baseQty: number; label: string }>(
       'SELECT productId, baseQty, label FROM product_units WHERE isPurchase = 1 AND deletedAt IS NULL ORDER BY seq DESC',
     );
     const buyingSize = new Map(buying.map((unit) => [unit.productId, unit]));
+    const earned = await db.all<{ productId: string; perUnit: number }>(
+      `SELECT l.productId, SUM(l.totalCentavos - l.costCentavos) * 1.0 / SUM(l.baseQty) AS perUnit
+       FROM sale_lines l JOIN sales s ON s.id = l.saleId
+       WHERE l.costCentavos > 0 AND s.voidedAt IS NULL AND s.deletedAt IS NULL AND s.at >= ?
+       GROUP BY l.productId`,
+      [now() - 90 * 24 * 60 * 60 * 1000],
+    );
+    const perUnit = new Map(earned.map((row) => [row.productId, row.perUnit]));
     const open = openDays(moves);
     const time = now();
 
     return products.map((product) => {
       const history = byProduct.get(product.id) ?? [];
-      const last = lastPack.get(product.id);
-      let pack: { packQty: number; packCostCentavos: number; label: string; estimated: boolean } | null = null;
-      if (last) {
-        pack = { packQty: last.packQty, packCostCentavos: last.packCostCentavos, label: last.label, estimated: false };
-      } else {
+      const last = lastBought.get(product.id);
+      const normal = usual.get(product.id);
+      const size = normal ?? buyingSize.get(product.id);
+      const packQty = (normal ? normal.packQty : buyingSize.get(product.id)?.baseQty) ?? (product.baseUnit === 'gram' ? 1000 : 1);
+      const label = size?.label ?? (product.baseUnit === 'gram' ? 'kilo' : 'piece');
+      let cost = 0;
+      if (last) cost = Math.round((last.packCostCentavos * packQty) / last.packQty);
+      else {
         const { costKnown, unitCentavos, unitQty } = inventoryOf(history);
-        const size = buyingSize.get(product.id);
-        const packQty = size?.baseQty ?? (product.baseUnit === 'gram' ? 1000 : 1);
-        const cost = costKnown ? Math.round((unitCentavos * packQty) / unitQty) : 0;
-        const label = size?.label ?? (product.baseUnit === 'gram' ? 'kilo' : 'piece');
-        if (cost > 0) pack = { packQty, packCostCentavos: cost, label, estimated: true };
+        if (costKnown) cost = Math.round((unitCentavos * packQty) / unitQty);
       }
-      return { ...product, ...forecast(history, open, time), pack };
+      const pack = cost > 0 ? { packQty, packCostCentavos: cost, label, estimated: !last } : null;
+      return {
+        ...product,
+        ...forecast(history, open, time),
+        pack,
+        /** Null when no pack size is known yet. */
+        usualQty: size ? packQty : null,
+        usualLabel: label,
+        profitPerUnit: perUnit.get(product.id) ?? 0,
+      };
     });
+  }
+
+  async function totals(between: [number, number]) {
+    const sold = 's.at >= ? AND s.at < ? AND s.voidedAt IS NULL AND s.deletedAt IS NULL';
+    const [sales] = await db.all<{ count: number; total: number; utang: number }>(
+      `SELECT COUNT(*) AS count, COALESCE(SUM(s.totalCentavos), 0) AS total,
+         COALESCE(SUM(CASE WHEN s.payment = 'utang' THEN s.totalCentavos END), 0) AS utang
+       FROM sales s WHERE ${sold}`,
+      between,
+    );
+    // A saved cost of zero means the cost was not known when it was sold.
+    const [profit] = await db.all<{ profit: number; noCost: number }>(
+      `SELECT COALESCE(SUM(CASE WHEN l.costCentavos > 0 THEN l.totalCentavos - l.costCentavos END), 0) AS profit,
+         COUNT(DISTINCT CASE WHEN l.costCentavos = 0 THEN l.productId END) AS noCost
+       FROM sale_lines l JOIN sales s ON s.id = l.saleId WHERE ${sold}`,
+      between,
+    );
+    const [paid] = await db.all<{ paid: number }>(
+      `SELECT COALESCE(SUM(e.amountCentavos), 0) AS paid FROM utang_entries e
+       WHERE e.type = 'payment' AND e.at >= ? AND e.at < ? AND e.reversesId IS NULL AND e.deletedAt IS NULL
+         AND COALESCE(e.note, '') <> ?
+         AND NOT EXISTS (SELECT 1 FROM utang_entries r WHERE r.reversesId = e.id)`,
+      [...between, WRITE_OFF_NOTE],
+    );
+    const top = await db.all<{ name: string; total: number }>(
+      `SELECT p.name, SUM(l.totalCentavos) AS total FROM sale_lines l
+       JOIN sales s ON s.id = l.saleId JOIN products p ON p.id = l.productId
+       WHERE ${sold} GROUP BY l.productId ORDER BY total DESC, p.name LIMIT 5`,
+      between,
+    );
+    return {
+      salesCount: sales.count,
+      salesCentavos: sales.total,
+      utangGivenCentavos: sales.utang,
+      utangPaidCentavos: paid.paid,
+      profitCentavos: profit.profit,
+      productsWithoutCost: profit.noCost,
+      top,
+    };
   }
 
   async function putSetting(tx: Sql, key: string, value: string): Promise<void> {
@@ -338,44 +399,22 @@ export async function openStore(db: Db, { newId, now }: Options) {
     outlook,
 
     /** The figures for one Manila day. Undone sales and entries are left out. */
-    async dayReport(day: string = manilaDay(now())) {
-      const between = dayBounds(day);
+    dayReport(day: string = manilaDay(now())) {
+      return totals(dayBounds(day));
+    },
+
+    /** The same figures for the last `days` days, with the points of the graph. */
+    async rangeReport(days: number) {
+      const today = manilaDay(now());
+      const between: [number, number] = [dayBounds(addDays(today, 1 - days))[0], dayBounds(today)[1]];
       const sold = 's.at >= ? AND s.at < ? AND s.voidedAt IS NULL AND s.deletedAt IS NULL';
-      const [sales] = await db.all<{ count: number; total: number; utang: number }>(
-        `SELECT COUNT(*) AS count, COALESCE(SUM(s.totalCentavos), 0) AS total,
-           COALESCE(SUM(CASE WHEN s.payment = 'utang' THEN s.totalCentavos END), 0) AS utang
-         FROM sales s WHERE ${sold}`,
+      const sales = await db.all<Amount>(`SELECT s.at, s.totalCentavos AS centavos FROM sales s WHERE ${sold}`, between);
+      const profits = await db.all<Amount>(
+        `SELECT s.at, l.totalCentavos - l.costCentavos AS centavos FROM sale_lines l
+         JOIN sales s ON s.id = l.saleId WHERE l.costCentavos > 0 AND ${sold}`,
         between,
       );
-      // A saved cost of zero means the cost was not known when it was sold.
-      const [profit] = await db.all<{ profit: number; noCost: number }>(
-        `SELECT COALESCE(SUM(CASE WHEN l.costCentavos > 0 THEN l.totalCentavos - l.costCentavos END), 0) AS profit,
-           COUNT(DISTINCT CASE WHEN l.costCentavos = 0 THEN l.productId END) AS noCost
-         FROM sale_lines l JOIN sales s ON s.id = l.saleId WHERE ${sold}`,
-        between,
-      );
-      const [paid] = await db.all<{ paid: number }>(
-        `SELECT COALESCE(SUM(e.amountCentavos), 0) AS paid FROM utang_entries e
-         WHERE e.type = 'payment' AND e.at >= ? AND e.at < ? AND e.reversesId IS NULL AND e.deletedAt IS NULL
-           AND COALESCE(e.note, '') <> ?
-           AND NOT EXISTS (SELECT 1 FROM utang_entries r WHERE r.reversesId = e.id)`,
-        [...between, WRITE_OFF_NOTE],
-      );
-      const top = await db.all<{ name: string; total: number }>(
-        `SELECT p.name, SUM(l.totalCentavos) AS total FROM sale_lines l
-         JOIN sales s ON s.id = l.saleId JOIN products p ON p.id = l.productId
-         WHERE ${sold} GROUP BY l.productId ORDER BY total DESC, p.name LIMIT 5`,
-        between,
-      );
-      return {
-        salesCount: sales.count,
-        salesCentavos: sales.total,
-        utangGivenCentavos: sales.utang,
-        utangPaidCentavos: paid.paid,
-        profitCentavos: profit.profit,
-        productsWithoutCost: profit.noCost,
-        top,
-      };
+      return { ...(await totals(between)), points: series(sales, profits, today, days) };
     },
 
     listShopping() {
@@ -394,47 +433,48 @@ export async function openStore(db: Db, { newId, now }: Options) {
            NOT EXISTS (SELECT 1 FROM restock_lines l JOIN restocks r ON r.id = l.restockId
              WHERE l.productId = i.productId AND l.packQty = i.packQty AND r.voidedAt IS NULL) AS estimated
          FROM shopping_items i JOIN products p ON p.id = i.productId
-         WHERE i.deletedAt IS NULL AND p.deletedAt IS NULL ORDER BY p.name`,
+         WHERE i.deletedAt IS NULL AND p.deletedAt IS NULL ORDER BY i.seq`,
       );
     },
 
-    /** Replaces the list with a suggestion for this much money. */
-    async suggestShopping(budgetCentavos: number): Promise<{ items: number; noCost: number }> {
+    /**
+     * A new list for this much money. Partly bought items stay on it, and so
+     * does anything bought on the trip not yet saved, with its money spent.
+     */
+    async suggestShopping(
+      budgetCentavos: number,
+      trip: { productIds: string[]; spentCentavos: number } = { productIds: [], spentCentavos: 0 },
+    ): Promise<{ items: number; noCost: number }> {
       const all = await outlook();
+      const listed = await db.all<{ id: string; productId: string; packs: number; packQty: number; packCostCentavos: number; boughtQty: number }>(
+        `SELECT id, productId, packs, packQty, packCostCentavos, boughtQty FROM shopping_items
+         WHERE deletedAt IS NULL AND boughtQty < packs * packQty`,
+      );
+      const onTrip = new Set(trip.productIds);
+      const kept = listed.filter((item) => item.boughtQty > 0 || onTrip.has(item.productId));
+      const set = kept
+        .filter((item) => !onTrip.has(item.productId))
+        .reduce((sum, item) => sum + shareOf(stillNeeded(item), item.packQty, item.packCostCentavos), trip.spentCentavos);
       const list = suggestList(
         all.flatMap((p) =>
-          p.pack
-            ? [{ productId: p.id, stock: p.stock, avgPerDay: p.avgPerDay, lowStockQty: p.lowStockQty, ...p.pack }]
+          p.pack && !onTrip.has(p.id) && !kept.some((item) => item.productId === p.id)
+            ? [{ productId: p.id, stock: p.stock, avgPerDay: p.avgPerDay, lowStockQty: p.lowStockQty, profitPerUnit: p.profitPerUnit, ...p.pack }]
             : [],
         ),
-        budgetCentavos,
+        Math.max(0, budgetCentavos - set),
       );
       await write(async (tx) => {
-        await tx.run('UPDATE shopping_items SET deletedAt = ?, updatedAt = ? WHERE deletedAt IS NULL', [now(), now()]);
+        const keep = kept.map((item) => item.id);
+        await tx.run(
+          `UPDATE shopping_items SET deletedAt = ?, updatedAt = ? WHERE deletedAt IS NULL
+           AND id NOT IN (${keep.map(() => '?').join(', ') || "''"})`,
+          [now(), now(), ...keep],
+        );
         for (const { productId, packs, packQty, packCostCentavos } of list) {
           await insert(tx, 'shopping_items', { productId, packs, packQty, packCostCentavos, boughtQty: 0 });
         }
       });
-      return { items: list.length, noCost: all.filter((p) => !p.pack).length };
-    },
-
-    /** Adds a product by hand with one pack. Does nothing if it is listed. */
-    async addToShopping(productId: string): Promise<string> {
-      const product = (await outlook()).find((p) => p.id === productId);
-      if (!product) throw new Error('This product no longer exists');
-      const [there] = await db.all('SELECT 1 FROM shopping_items WHERE productId = ? AND deletedAt IS NULL', [productId]);
-      if (there) return `${product.name} is already on the list`;
-      const pack = product.pack ?? { packQty: product.baseUnit === 'gram' ? 1000 : 1, packCostCentavos: 0 };
-      await write((tx) =>
-        insert(tx, 'shopping_items', {
-          productId,
-          packs: 1,
-          packQty: pack.packQty,
-          packCostCentavos: pack.packCostCentavos,
-          boughtQty: 0,
-        }),
-      );
-      return `Added ${product.name}`;
+      return { items: list.length + kept.length, noCost: all.filter((p) => !p.pack).length };
     },
 
     /** Zero packs takes the item off the list. */
@@ -446,16 +486,6 @@ export async function openStore(db: Db, { newId, now }: Options) {
           assertWhole(packs, 'packs');
           await tx.run('UPDATE shopping_items SET packs = ?, updatedAt = ? WHERE id = ?', [packs, time, itemId]);
         }
-      });
-    },
-
-    /** Checking off by hand, and taking it back. */
-    setShoppingBought(itemId: string, bought: boolean): Promise<void> {
-      return write(async (tx) => {
-        await tx.run(
-          'UPDATE shopping_items SET boughtQty = CASE ? WHEN 1 THEN packs * packQty ELSE 0 END, updatedAt = ? WHERE id = ?',
-          [Number(bought), now(), itemId],
-        );
       });
     },
 

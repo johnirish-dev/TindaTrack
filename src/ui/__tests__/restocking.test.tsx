@@ -1,11 +1,11 @@
-/** Screen tests: restocking and counting change stock only when saved. */
+/** Screen tests: buying and counting change stock only when saved. */
 import { beforeEach, expect, jest, test } from '@jest/globals';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import { openStore, type Store } from '../../db/store';
 import { memoryDb } from '../../db/testing/nodeDb';
-import { CountScreen } from '../CountScreen';
-import { RestockScreen } from '../RestockScreen';
+import { BuyScreen } from '../BuyScreen';
+import { CountDrawer } from '../CountDrawer';
 
 let showToCamera: (read: { data: string; type: string }) => void;
 jest.mock('expo-camera', () => ({
@@ -44,79 +44,111 @@ async function scan(data: string) {
 
 const stock = async () => (await store.listProducts())[0].stock;
 
-test('a scanned pack is saved with the total paid, and a low price is pointed out', async () => {
-  await render(<RestockScreen store={store} onDone={jest.fn()} />);
+async function start() {
+  const view = await render(<BuyScreen store={store} onDone={jest.fn()} />);
+  await fireEvent.changeText(await screen.findByLabelText('Budget'), '1000');
+  await fireEvent.press(screen.getByText('Show what to buy'));
+  return view;
+}
+
+async function scanEgg() {
   await fireEvent.press(await screen.findByText('Scan'));
   await scan('4006381333931');
+}
 
-  await fireEvent.changeText(await screen.findByLabelText('Packs of Egg'), '2');
-  await fireEvent.changeText(screen.getByLabelText('Total paid for Egg'), '500');
+test('a scanned pack is saved only on Finish, and a low price is pointed out', async () => {
+  await start();
+  await scanEgg();
+  await fireEvent.press(await screen.findByLabelText('More packs'));
+  await fireEvent.changeText(screen.getByLabelText('Total paid'), '500');
+  expect(screen.getByText('You get 60 pieces')).toBeTruthy();
+  await fireEvent.press(screen.getByText('Confirm'));
+  expect(await screen.findByText('60 pieces · paid ₱500')).toBeTruthy();
+  expect(screen.getByText('Left ₱500')).toBeTruthy();
   expect(await stock()).toBe(6);
 
-  await fireEvent.press(screen.getByText('Save restock'));
-  expect(await screen.findByText('Restock saved · ₱500')).toBeTruthy();
+  await fireEvent.press(screen.getByText('Finish'));
+  expect(await screen.findByText('Added to your stock · ₱500')).toBeTruthy();
   expect(await stock()).toBe(66);
   // A tray now costs about ₱246 and sells at ₱250.
   expect(await screen.findByText('These prices now leave under 10% profit')).toBeTruthy();
   expect((await store.getProduct(productId)).units[0].priceCentavos).toBe(25000);
-  expect(screen.queryByText('Below cost')).toBeNull();
-
-  await fireEvent.changeText(screen.getByLabelText('Own price for Egg (tray)'), '275');
-  await fireEvent.press(screen.getByText('Use my price'));
-  expect(await screen.findByText('Price changed to ₱275')).toBeTruthy();
-  expect((await store.getProduct(productId)).units[0].priceCentavos).toBe(27500);
 });
 
-test('says when the price is now below cost', async () => {
-  await render(<RestockScreen store={store} onDone={jest.fn()} />);
-  await fireEvent.press(await screen.findByText('Scan'));
-  await scan('4006381333931');
-  await fireEvent.changeText(await screen.findByLabelText('Total paid for Egg'), '400');
-  await fireEvent.press(screen.getByText('Save restock'));
-  expect(await screen.findByText('Below cost')).toBeTruthy();
+test('a smaller pack than usual is saved as bought', async () => {
+  await start();
+  await scanEgg();
+  await fireEvent.changeText(await screen.findByLabelText('Pieces in each pack'), '10');
+  await fireEvent.changeText(screen.getByLabelText('Total paid'), '90');
+  await fireEvent.press(screen.getByText('Confirm'));
+  await fireEvent.press(await screen.findByText('Finish'));
+  expect(await screen.findByText(/Added to your stock/)).toBeTruthy();
+  expect(await stock()).toBe(16);
+  expect((await store.outlook())[0].usualQty).toBe(30);
 });
 
-test('counts one scanned item after another with the camera open', async () => {
+test('a picked item is still there after leaving', async () => {
+  const first = await start();
+  await fireEvent.press(await screen.findByText('Add other item'));
+  await fireEvent.press(await screen.findByText('Egg'));
+  await fireEvent.changeText(await screen.findByLabelText('Total paid'), '200');
+  await fireEvent.press(screen.getByText('Confirm'));
+  await first.unmount();
+
+  await render(<BuyScreen store={store} onDone={jest.fn()} />);
+  expect(await screen.findByText('30 pieces · paid ₱200')).toBeTruthy();
+  expect(await stock()).toBe(6);
+});
+
+test('a count saves what was seen, zero included', async () => {
+  const saved = jest.fn();
+  await render(
+    <CountDrawer
+      store={store}
+      product={{ id: productId, name: 'Egg', baseUnit: 'piece', stock: 6 }}
+      onSaved={saved}
+      onClose={jest.fn()}
+    />,
+  );
+  await fireEvent.changeText(screen.getByLabelText('How many pieces do you see?'), '0');
+  await fireEvent.press(screen.getByText('Save count'));
+  await waitFor(() => expect(saved).toHaveBeenCalled());
+  expect(await stock()).toBe(0);
+});
+
+test('changing the budget keeps what was bought and spends only what is left', async () => {
   await store.addProduct({
     name: 'Soap',
     category: 'Home',
     baseUnit: 'piece',
-    lowStockQty: 0,
-    units: [{ label: 'piece', baseQty: 1, priceCentavos: 2000, barcodes: ['9780306406157'] }],
+    lowStockQty: 5,
+    units: [{ label: 'piece', baseQty: 1, priceCentavos: 2000 }],
+    cost: { paidCentavos: 10000, forQty: 1 },
   });
-  await render(<CountScreen store={store} onDone={jest.fn()} />);
-  await fireEvent.press(screen.getByText('Scan'));
-  await scan('4006381333931');
-  await fireEvent.changeText(await screen.findByLabelText('Count for Egg'), '5');
-  await scan('9780306406157');
-  await fireEvent.changeText(await screen.findByLabelText('Count for Soap'), '3');
-  await fireEvent.press(screen.getByText('Save counts'));
-  expect(await screen.findByText('Saved 2 counts.')).toBeTruthy();
+  await start();
+  await scanEgg();
+  await fireEvent.changeText(await screen.findByLabelText('Total paid'), '950');
+  await fireEvent.press(screen.getByText('Confirm'));
+  await fireEvent.press(await screen.findByText('Change'));
+  await fireEvent.press(screen.getByText('Show what to buy'));
+  expect(await screen.findByText('30 pieces · paid ₱950')).toBeTruthy();
+  // Only ₱50 is left, so the ₱100 soap does not fit.
+  expect(screen.queryByText('Soap')).toBeNull();
 });
 
-test('an unfinished list is still there after leaving', async () => {
-  const first = await render(<RestockScreen store={store} onDone={jest.fn()} />);
-  await fireEvent.changeText(await screen.findByPlaceholderText('Search by name'), 'egg');
-  await fireEvent.press(await screen.findByText('Egg'));
-  // A tapped name asks which pack, and offers to add another.
-  expect(await screen.findByText('Add this pack')).toBeTruthy();
-  await fireEvent.press(screen.getByText('tray · 30 pieces'));
-  expect(await screen.findByLabelText('Packs of Egg')).toBeTruthy();
-  await first.unmount();
-
-  await render(<RestockScreen store={store} onDone={jest.fn()} />);
-  expect(await screen.findByLabelText('Packs of Egg')).toBeTruthy();
-  expect(await stock()).toBe(6);
-});
-
-test('a count shows the difference and saves what was counted', async () => {
-  await render(<CountScreen store={store} onDone={jest.fn()} />);
-  await fireEvent.changeText(screen.getByPlaceholderText('Search by name'), 'egg');
-  await fireEvent.press(await screen.findByText('Egg'));
-  await fireEvent.changeText(await screen.findByLabelText('Counted Egg'), '4');
-  expect(screen.getByText('-2 pieces compared with the app')).toBeTruthy();
-
-  await fireEvent.press(screen.getByText('Save counts'));
-  expect(await screen.findByText('Saved 1 count.')).toBeTruthy();
-  expect(await stock()).toBe(4);
+test('new products without a barcode can be added one after another', async () => {
+  await start();
+  for (const name of ['Candy', 'Gum']) {
+    await fireEvent.press(await screen.findByText('Add other item'));
+    await fireEvent.press(await screen.findByText('New product'));
+    await fireEvent.changeText(await screen.findByLabelText('Name'), name);
+    await fireEvent.changeText(screen.getByLabelText('Price'), '2');
+    await fireEvent.press(screen.getByText('Save'));
+    await fireEvent.changeText(await screen.findByLabelText('Pieces in each pack'), '50');
+    await fireEvent.changeText(screen.getByLabelText('Total paid'), '60');
+    await fireEvent.press(screen.getByText('Confirm'));
+  }
+  await fireEvent.press(await screen.findByText('Finish'));
+  expect(await screen.findByText('Added to your stock · ₱120')).toBeTruthy();
+  expect((await store.listProducts()).map((p) => p.stock).sort((a, b) => a - b)).toEqual([6, 50, 50]);
 });

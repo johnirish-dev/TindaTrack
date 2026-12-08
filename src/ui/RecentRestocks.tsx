@@ -38,7 +38,7 @@ export function RecentRestocks({ store, onClose }: { store: Store; onClose: () =
   }
 
   return (
-    <Sheet title="Recent restocks" onClose={onClose}>
+    <Sheet title="Past purchases" onClose={onClose}>
       <BigButton plain label="Back" onPress={onClose} />
       {restocks?.length === 0 && <Text style={styles.text}>No restocks yet</Text>}
       {restocks?.map((restock) => (

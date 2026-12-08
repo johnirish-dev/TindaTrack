@@ -9,6 +9,11 @@ export function manilaDay(at: number): string {
   return new Date(at + MANILA_OFFSET_MS).toISOString().slice(0, 10);
 }
 
+/** 0 to 23, Philippine time. */
+export function manilaHour(at: number): number {
+  return new Date(at + MANILA_OFFSET_MS).getUTCHours();
+}
+
 /** The first moment of a Manila day, and of the next one. */
 export function dayBounds(day: string): [number, number] {
   const start = Date.parse(`${day}T00:00:00Z`) - MANILA_OFFSET_MS;

@@ -8,7 +8,8 @@ import { useStore } from '../../src/db/StoreProvider';
 import { formatPeso } from '../../src/logic/money';
 import { formatStock } from '../../src/logic/quantity';
 import { cards } from '../../src/ui/cards';
-import { Header, HeaderAction, type IconName } from '../../src/ui/Header';
+import { CountDrawer } from '../../src/ui/CountDrawer';
+import { Header, HeaderAction } from '../../src/ui/Header';
 import { Press } from '../../src/ui/Press';
 import { ScanToProduct } from '../../src/ui/ScanToProduct';
 import { Screen } from '../../src/ui/Screen';
@@ -23,6 +24,8 @@ export default function Paninda() {
   const [products, setProducts] = useState<Product[]>();
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
+  const [counting, setCounting] = useState<Product | null>(null);
+  const [counts, setCounts] = useState(0);
 
   // Read again each time this tab is opened.
   useFocusEffect(
@@ -34,18 +37,11 @@ export default function Paninda() {
         },
         (problem) => setError(String(problem)),
       );
-    }, [store, revision]),
+    }, [store, revision, counts]),
   );
 
   const wanted = search.trim().toLowerCase();
   const shown = (products ?? []).filter((p) => `${p.name} ${p.category}`.toLowerCase().includes(wanted));
-
-  const square = (icon: IconName, label: string, onPress: () => void) => (
-    <Press accessibilityRole="button" style={styles.tool} onPress={onPress}>
-      <Ionicons name={icon} size={20} color={colors.greenDeep} />
-      <Text style={styles.toolText}>{label}</Text>
-    </Press>
-  );
 
   return (
     <Screen>
@@ -66,10 +62,10 @@ export default function Paninda() {
           onUnknown={(barcode) => router.push({ pathname: '/quick-add', params: { barcode } })}
         />
       </View>
-      <View style={styles.pair}>
-        {square('bag-add-outline', 'Restock', () => router.push('/restock'))}
-        {square('clipboard-outline', 'Count stock', () => router.push('/count'))}
-      </View>
+      <Press accessibilityRole="button" style={styles.buy} onPress={() => router.push('/buy')}>
+        <Ionicons name="cart-outline" size={20} color={colors.greenDeep} />
+        <Text style={styles.buyText}>Buy stock</Text>
+      </Press>
       <FlatList
         data={shown}
         keyExtractor={(item) => item.id}
@@ -99,23 +95,43 @@ export default function Paninda() {
                 {item.priceCentavos == null ? 'No price' : formatPeso(item.priceCentavos)}
               </Text>
               {item.baseUnit === 'gram' && !!item.unitLabel && <Text style={cards.sub}>per {item.unitLabel}</Text>}
-              <Text style={item.stock <= 0 ? cards.tag : cards.sub}>
-                {item.stock < 0 ? 'Please count' : item.stock === 0 ? 'Out of stock' : formatStock(item.stock, item.baseUnit)}
-              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityHint="Change the count"
+                hitSlop={8}
+                style={styles.count}
+                onPress={() => setCounting(item)}
+              >
+                <Text style={item.stock <= 0 ? cards.tag : cards.sub}>
+                  {item.stock < 0 ? 'Please count' : item.stock === 0 ? 'Out of stock' : formatStock(item.stock, item.baseUnit)}
+                </Text>
+                <Ionicons name="create-outline" size={14} color={colors.muted} />
+              </Pressable>
               {!item.hasCost && <Text style={cards.tag}>No cost yet</Text>}
             </View>
           </Pressable>
         )}
       />
+      {counting && (
+        <CountDrawer
+          store={store}
+          product={counting}
+          onClose={() => setCounting(null)}
+          onSaved={() => {
+            setCounting(null);
+            setCounts((n) => n + 1);
+          }}
+        />
+      )}
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
   find: { flexDirection: 'row', gap: space.s },
-  pair: { flexDirection: 'row', gap: space.s, marginVertical: space.s },
-  tool: { flex: 1, flexDirection: 'row', gap: space.s, minHeight: height.other, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.tint, borderRadius: radius.s },
-  toolText: { fontSize: text.body, fontWeight: 'bold', color: colors.greenDeep },
+  buy: { flexDirection: 'row', gap: space.s, marginVertical: space.s, minHeight: height.other, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.tint, borderRadius: radius.s },
+  buyText: { fontSize: text.body, fontWeight: 'bold', color: colors.greenDeep },
+  count: { flexDirection: 'row', alignItems: 'center', gap: space.xs, minHeight: 32 },
   list: { paddingBottom: space.l },
   item: { flexDirection: 'row', alignItems: 'center', gap: space.m, minHeight: 64, paddingHorizontal: space.l, paddingVertical: space.m, backgroundColor: colors.paper },
   first: { borderTopLeftRadius: radius.m, borderTopRightRadius: radius.m },

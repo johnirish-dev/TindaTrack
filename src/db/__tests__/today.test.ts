@@ -3,7 +3,7 @@
  */
 import { beforeEach, describe, expect, test } from '@jest/globals';
 
-import { openStore, type Store } from '../store';
+import { ONE_OFF, openStore, type Store } from '../store';
 import { memoryDb } from '../testing/nodeDb';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -104,12 +104,39 @@ describe('shopping list', () => {
   test('undoing an older restock leaves a newer list alone', async () => {
     const productId = await add('Egg', { opening: { qty: 2, paidCentavos: 2000 } });
     const restockId = await store.recordRestock({ place: 'x', lines: [tray(productId)] });
-    await store.addToShopping(productId);
-    const [item] = await store.listShopping();
-    await store.setShoppingBought(item.id, true);
+    await sell(productId, 32);
+    await store.suggestShopping(100000);
     await store.voidRestock(restockId, 'Wrong');
-    expect((await store.listShopping())[0].boughtQty).toBe(30);
+    const [item] = await store.listShopping();
+    expect(item.boughtQty).toBe(0);
     await store.setShoppingPacks(item.id, 0);
     expect(await store.listShopping()).toEqual([]);
+  });
+
+  test('a size changed once keeps the usual pack, and the rest stays listed', async () => {
+    const productId = await add('Egg', { lowStockQty: 5 });
+    await store.recordRestock({ place: 'x', lines: [tray(productId)] });
+    await sell(productId, 30);
+    await store.suggestShopping(25000);
+    await store.recordRestock({
+      place: 'x',
+      lines: [{ productId, label: ONE_OFF, count: 1, packQty: 10, packCostCentavos: 9000 }],
+    });
+    const [egg] = await store.outlook();
+    expect(egg.usualQty).toBe(30);
+    expect(egg.pack).toMatchObject({ packQty: 30, packCostCentavos: 27000 });
+
+    await store.suggestShopping(25000);
+    expect((await store.listShopping())[0]).toMatchObject({ packs: 1, packQty: 30, boughtQty: 10 });
+  });
+
+  test('the report covers a stretch of days', async () => {
+    const productId = await add('Soap', { cost: { paidCentavos: 1000, forQty: 1 } });
+    await sell(productId, 2, { at: NOON - DAY });
+    await sell(productId, 1);
+    const week = await store.rangeReport(7);
+    expect(week).toMatchObject({ salesCentavos: 4500, profitCentavos: 1500 });
+    expect(week.points.slice(-2).map((p) => p.sales)).toEqual([3000, 1500]);
+    expect((await store.rangeReport(1)).salesCentavos).toBe(1500);
   });
 });

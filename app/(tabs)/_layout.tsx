@@ -13,7 +13,7 @@ const TABS: { name: string; title: string; open: Icon; closed: Icon }[] = [
   { name: 'index', title: 'Benta', open: 'cart', closed: 'cart-outline' },
   { name: 'paninda', title: 'Paninda', open: 'cube', closed: 'cube-outline' },
   { name: 'utang', title: 'Utang', open: 'book', closed: 'book-outline' },
-  { name: 'today', title: 'Today', open: 'stats-chart', closed: 'stats-chart-outline' },
+  { name: 'today', title: 'Reports', open: 'stats-chart', closed: 'stats-chart-outline' },
   { name: 'more', title: 'More', open: 'menu', closed: 'menu-outline' },
 ];
 

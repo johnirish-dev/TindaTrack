@@ -1,6 +1,6 @@
 /** A full-screen panel over the current screen, with large buttons. */
 import type { ReactNode } from 'react';
-import { Modal, ScrollView, StyleSheet } from 'react-native';
+import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Press } from './Press';
@@ -34,7 +34,31 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
   );
 }
 
+/** A short panel from the bottom. Tapping outside closes it. */
+export function Drawer({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  return (
+    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+      <KeyboardAvoidingView behavior="padding" style={styles.shade}>
+        <Pressable accessibilityLabel="Close panel" style={styles.outside} onPress={onClose} />
+        <View style={styles.drawer}>
+          <SafeAreaView edges={['bottom']} style={styles.shrink}>
+            <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+              <Text style={styles.drawerTitle}>{title}</Text>
+              {children}
+            </ScrollView>
+          </SafeAreaView>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+
 const styles = StyleSheet.create({
+  shade: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(16,26,20,0.4)' },
+  outside: { flex: 1, minHeight: 48 },
+  drawer: { maxHeight: '85%', backgroundColor: colors.background, borderTopLeftRadius: 24, borderTopRightRadius: 24 },
+  shrink: { flexShrink: 1 },
+  drawerTitle: { fontSize: 18, fontWeight: 'bold', color: colors.ink },
   screen: { flex: 1, backgroundColor: colors.background },
   content: { padding: space.l, gap: space.s },
   title: { fontSize: 22, fontWeight: 'bold', color: colors.ink },
