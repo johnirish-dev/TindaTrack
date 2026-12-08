@@ -11,6 +11,8 @@ export type Movement = Undoable & {
   paidCentavos?: number;
   /** What was counted. On a cost-only entry (qty 0): how much paidCentavos bought. */
   countedQty?: number;
+  /** 'harvest', 'made', or 'used' for making something else. */
+  why?: string | null;
   /** Order of saving, used when two changes have the same time. */
   seq?: number;
 };

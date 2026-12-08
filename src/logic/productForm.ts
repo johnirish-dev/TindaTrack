@@ -22,6 +22,8 @@ export type SizeRow = {
 };
 
 export type ProductForm = {
+  /** Unset means it is bought. */
+  source?: 'grown' | 'made';
   name: string;
   category: string;
   baseUnit: BaseUnit;
@@ -138,6 +140,7 @@ export function toProduct(form: ProductForm): NewProduct {
   return {
     // With stock, the cost goes in with it; without, it is kept on its own.
     cost: stock ? undefined : (cost ?? undefined),
+    source: form.source,
     name,
     category: form.category.trim() || 'Other',
     baseUnit: form.baseUnit,

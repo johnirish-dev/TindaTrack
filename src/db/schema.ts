@@ -45,12 +45,23 @@ const TABLES: Record<string, string> = {
     packCostCentavos INTEGER NOT NULL, boughtQty INTEGER NOT NULL`,
 };
 
-export const TABLE_NAMES = Object.keys(TABLES);
+/** Cash-in, cash-out and load: added in version 2. */
+const SERVICES = `kind TEXT NOT NULL CHECK (kind IN ('cashin', 'cashout', 'load')),
+    amountCentavos INTEGER NOT NULL CHECK (amountCentavos > 0),
+    feeCentavos INTEGER NOT NULL CHECK (feeCentavos >= 0), at INTEGER NOT NULL,
+    voidedAt INTEGER, voidReason TEXT`;
+
+const VERSION_1_TABLES = Object.keys(TABLES);
+
+export const TABLE_NAMES = [...VERSION_1_TABLES, 'services'];
+
+/** Tables a backup of an older version does not have. */
+export const ADDED_IN: Record<string, number> = { services: 2 };
 
 const VERSION_1 = [
   // CHECK rules must come after all columns, so the common columns go first.
   ...Object.entries(TABLES).map(([name, columns]) => `CREATE TABLE ${name} (${COMMON}, ${columns});`),
-  ...TABLE_NAMES.map((name) => `CREATE INDEX ${name}_seq ON ${name} (seq);`),
+  ...VERSION_1_TABLES.map((name) => `CREATE INDEX ${name}_seq ON ${name} (seq);`),
   `CREATE UNIQUE INDEX barcode_once ON product_barcodes (storeId, barcode) WHERE deletedAt IS NULL;`,
   // An entry can be undone only once.
   `CREATE UNIQUE INDEX movement_undo_once ON stock_movements (reversesId) WHERE reversesId IS NOT NULL;`,
@@ -60,8 +71,23 @@ const VERSION_1 = [
   `CREATE INDEX sales_by_time ON sales (at);`,
 ].join('\n');
 
+const VERSION_2 = [
+  // Where a product comes from: NULL is bought, else 'grown' or 'made'.
+  'ALTER TABLE products ADD COLUMN source TEXT DEFAULT NULL;',
+  'ALTER TABLE products ADD COLUMN madeFrom TEXT DEFAULT NULL;',
+  // 'gcash' when paid that way; on a utang charge, 'lent' means cash was lent.
+  'ALTER TABLE sales ADD COLUMN via TEXT DEFAULT NULL;',
+  'ALTER TABLE utang_entries ADD COLUMN via TEXT DEFAULT NULL;',
+  // 'harvest', 'made' or 'used' (for making); batchId joins one such action.
+  'ALTER TABLE stock_movements ADD COLUMN why TEXT DEFAULT NULL;',
+  'ALTER TABLE stock_movements ADD COLUMN batchId TEXT DEFAULT NULL;',
+  `CREATE TABLE services (${COMMON}, ${SERVICES});`,
+  'CREATE INDEX services_seq ON services (seq);',
+  'CREATE INDEX services_by_time ON services (at);',
+].join('\n');
+
 /** One entry per version. Never edit a released one: add the next. */
-const MIGRATIONS = [VERSION_1];
+export const MIGRATIONS = [VERSION_1, VERSION_2];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
 

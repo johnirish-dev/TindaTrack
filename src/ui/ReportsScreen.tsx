@@ -46,7 +46,7 @@ export function ReportsScreen({ store, refresh = 0 }: { store: Store; refresh?: 
   const [picked, setPicked] = useState(false);
   const [report, setReport] = useState<{ days: number; data: Report }>();
   const [soon, setSoon] = useState<Item[]>([]);
-  const [panel, setPanel] = useState<'utang' | 'out' | null>(null);
+  const [panel, setPanel] = useState<'utang' | 'money' | 'out' | null>(null);
   const [message, setMessage] = useState('');
 
   useEffect(() => {
@@ -138,6 +138,7 @@ export function ReportsScreen({ store, refresh = 0 }: { store: Store; refresh?: 
         </Animated.View>
         <View style={styles.pair}>
           {open('book-outline', 'Utang', () => setPanel('utang'))}
+          {open('wallet-outline', 'Money', () => setPanel('money'))}
           {open('alert-circle-outline', `Running out (${soon.length})`, () => setPanel('out'))}
         </View>
       </ScrollView>
@@ -147,6 +148,24 @@ export function ReportsScreen({ store, refresh = 0 }: { store: Store; refresh?: 
           <View style={[cards.card, styles.pad]}>
             <Bar name="Given" value={data.utangGivenCentavos} most={mostUtang} color={PROFIT_COLOR} />
             <Bar name="Paid" value={data.utangPaidCentavos} most={mostUtang} />
+          </View>
+          <BigButton plain label="Close" onPress={() => setPanel(null)} />
+        </Drawer>
+      )}
+      {panel === 'money' && (
+        <Drawer title={`Money, ${range.over}`} onClose={() => setPanel(null)}>
+          <View style={cards.card}>
+            {[
+              ['Sales paid in cash', data.cashSalesCentavos],
+              ['Sales paid by GCash', data.gcashSalesCentavos],
+              ['GCash and load fees', data.feesCentavos],
+              ['Cash lent', data.lentCentavos],
+            ].map(([name, value], index) => (
+              <View key={name} style={[cards.row, index > 0 && cards.divide]}>
+                <Text style={[cards.name, cards.grow]}>{name}</Text>
+                <Text style={cards.name}>{formatPeso(Number(value))}</Text>
+              </View>
+            ))}
           </View>
           <BigButton plain label="Close" onPress={() => setPanel(null)} />
         </Drawer>

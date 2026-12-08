@@ -22,6 +22,9 @@ export function openDays(allMovements: Movement[]): Set<string> {
   );
 }
 
+/** Sold, or used up to make something that is sold. */
+const goesOut = (m: Movement) => m.type === 'sale' || m.why === 'used';
+
 export type Forecast = {
   stock: number;
   enoughData: boolean;
@@ -50,7 +53,7 @@ export function forecast(movements: Movement[], open: Set<string>, now: number):
       const day = addDays(before, -daysAgo);
       if (day < firstDay || !open.has(day)) continue;
       const opening = active.reduce((sum, m) => (m.day < day ? sum + m.qty : sum), 0);
-      const sold = active.reduce((sum, m) => (m.day === day && m.type === 'sale' ? sum - m.qty : sum), 0);
+      const sold = active.reduce((sum, m) => (m.day === day && goesOut(m) ? sum - m.qty : sum), 0);
       if (opening <= 0 && sold <= 0) continue;
       const weight = WINDOW_DAYS + 1 - daysAgo;
       weighted += weight * sold;
@@ -62,7 +65,7 @@ export function forecast(movements: Movement[], open: Set<string>, now: number):
   let { weighted, weights } = window(today);
   // Sold out for the whole window: keep the rate from when it last sold.
   if (weights === 0 && stock <= 0) {
-    const lastSold = active.reduce((last, m) => (m.type === 'sale' && m.day > last ? m.day : last), '');
+    const lastSold = active.reduce((last, m) => (goesOut(m) && m.day > last ? m.day : last), '');
     if (lastSold) ({ weighted, weights } = window(addDays(lastSold, 1)));
   }
 

@@ -81,7 +81,7 @@ describe('backup and restore', () => {
     const text = await asText(store);
     expect(() => parseBackup(text.slice(0, -20))).toThrow('damaged');
     expect(() => parseBackup('{"app":"iba"}')).toThrow('not a TindaTrack');
-    expect(() => parseBackup(text.replace('"schemaVersion":1', '"schemaVersion":99'))).toThrow('newer');
+    expect(() => parseBackup(text.replace(/"schemaVersion":\d+/, '"schemaVersion":99'))).toThrow('newer');
     expect(() => parseBackup(text.replace('"sales":', '"nawala":'))).toThrow('damaged');
   });
 });

@@ -63,3 +63,13 @@ describe('forecast', () => {
     expect(result).toMatchObject({ avgPerDay: 0, daysLeft: null });
   });
 });
+
+test('water used to make ice counts as going out', () => {
+  const movements: Movement[] = [
+    move(8, 'restock', 20),
+    ...[1, 2, 3, 4, 5, 6, 7].map((day) => ({ ...move(day, 'household', -2), why: 'used' })),
+  ];
+  const open = new Set([1, 2, 3, 4, 5, 6, 7].map((day) => addDays(TODAY, -day)));
+  expect(forecast(movements, open, NOW).avgPerDay).toBe(2);
+  expect(forecast(movements, open, NOW).daysLeft).toBe(3);
+});

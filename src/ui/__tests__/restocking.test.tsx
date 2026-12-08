@@ -152,3 +152,15 @@ test('new products without a barcode can be added one after another', async () =
   expect(await screen.findByText('Added to your stock · ₱120')).toBeTruthy();
   expect((await store.listProducts()).map((p) => p.stock).sort((a, b) => a - b)).toEqual([6, 50, 50]);
 });
+
+test('"Always this size" makes the changed size the usual one', async () => {
+  await start();
+  await scanEgg();
+  await fireEvent.changeText(await screen.findByLabelText('Pieces in each pack'), '10');
+  await fireEvent.press(screen.getByText('Always this size'));
+  await fireEvent.changeText(screen.getByLabelText('Total paid'), '90');
+  await fireEvent.press(screen.getByText('Confirm'));
+  await fireEvent.press(await screen.findByText('Finish'));
+  expect(await screen.findByText(/Added to your stock/)).toBeTruthy();
+  expect((await store.outlook())[0].usualQty).toBe(10);
+});

@@ -75,6 +75,10 @@ test('today counts only this Manila day, and leaves out undone and unknown-cost'
   expect(await store.dayReport()).toEqual({
     salesCount: 3,
     salesCentavos: 6000,
+    cashSalesCentavos: expect.any(Number),
+    gcashSalesCentavos: 0,
+    feesCentavos: 0,
+    lentCentavos: 0,
     utangGivenCentavos: 1500,
     utangPaidCentavos: 1000,
     profitCentavos: 4500 - 3000,

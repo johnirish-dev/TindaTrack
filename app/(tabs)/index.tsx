@@ -1,4 +1,4 @@
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 
 import { useStore } from '../../src/db/StoreProvider';
@@ -7,13 +7,14 @@ import { SellScreen } from '../../src/ui/SellScreen';
 
 export default function Benta() {
   const { store, revision } = useStore();
+  const router = useRouter();
   const [focused, setFocused] = useState(0);
   // Products may have changed on another tab.
   useFocusEffect(useCallback(() => setFocused((times) => times + 1), []));
 
   return (
     <Screen>
-      <SellScreen key={revision} store={store} focusKey={focused} />
+      <SellScreen key={revision} store={store} focusKey={focused} onServices={() => router.push('/services')} />
     </Screen>
   );
 }

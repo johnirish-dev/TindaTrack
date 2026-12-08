@@ -35,7 +35,8 @@ type Got = {
   paid: string;
 };
 type Trip = { budget: string; lines: Got[] };
-type Confirming = { productId: string; count: number; per: string; paid: string; typed: boolean };
+/** `always` makes a changed pack size the usual one from now on. */
+type Confirming = { productId: string; count: number; per: string; paid: string; typed: boolean; always?: boolean };
 
 const EMPTY: Trip = { budget: '', lines: [] };
 
@@ -144,6 +145,7 @@ export function BuyScreen({ store, onDone }: { store: Store; onDone: () => void 
       per: qtyText(per, product.baseUnit),
       paid: got ? got.paid : priceFor(product, count * per),
       typed: !!got,
+      always: !!got && got.label === 'pack' && got.packQty !== product.usualQty,
     });
   }
 
@@ -162,7 +164,8 @@ export function BuyScreen({ store, onDone }: { store: Store; onDone: () => void 
     const packQty = parseQty(now.per, product.baseUnit);
     if (!packQty) return setMessage(product.baseUnit === 'gram' ? 'Enter the kilos in each pack' : 'Enter the pieces in each pack');
     if (!parsePeso(now.paid)) return setMessage('Enter the total paid');
-    const label = product.usualQty === null ? 'pack' : packQty === product.usualQty ? product.usualLabel : ONE_OFF;
+    const label =
+      product.usualQty === null ? 'pack' : packQty === product.usualQty ? product.usualLabel : now.always ? 'pack' : ONE_OFF;
     const line: Got = {
       productId: product.id,
       name: product.name,
@@ -181,8 +184,9 @@ export function BuyScreen({ store, onDone }: { store: Store; onDone: () => void 
     setCamera(false);
     try {
       const found = await store.findByBarcode(code);
-      if (found) open(found.productId);
-      else setNewCode(code);
+      if (!found) setNewCode(code);
+      else if (products.find((p) => p.id === found.productId)?.source) setMessage('You grow or make this one.');
+      else open(found.productId);
     } catch (error) {
       say(error);
     }
@@ -393,6 +397,17 @@ export function BuyScreen({ store, onDone }: { store: Store; onDone: () => void 
             selectTextOnFocus
             onChangeText={(paid) => change(product, { paid, typed: true })}
           />
+          {perQty > 0 && product.usualQty !== null && perQty !== product.usualQty && (
+            <Pressable
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: !!confirming.always }}
+              style={styles.always}
+              onPress={() => change(product, { always: !confirming.always })}
+            >
+              <Ionicons name={confirming.always ? 'checkbox' : 'square-outline'} size={24} color={colors.green} />
+              <Text style={cards.name}>Always this size</Text>
+            </Pressable>
+          )}
           <Text style={cards.name}>You get {formatStock(confirming.count * perQty, product.baseUnit)}</Text>
           {!!message && <Text style={cards.tag}>{message}</Text>}
           <BigButton label="Confirm" onPress={() => confirmBought(product, confirming)} />
@@ -425,7 +440,7 @@ export function BuyScreen({ store, onDone }: { store: Store; onDone: () => void 
           <TextInput style={cards.field} value={search} onChangeText={setSearch} placeholder="Search" autoCorrect={false} />
           <ScrollView style={styles.picker} nestedScrollEnabled keyboardShouldPersistTaps="handled">
             {products
-              .filter((p) => p.name.toLowerCase().includes(wanted))
+              .filter((p) => !p.source && p.name.toLowerCase().includes(wanted))
               .map((p, index) => (
                 <Pressable
                   key={p.id}
@@ -496,6 +511,7 @@ const styles = StyleSheet.create({
   stepper: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.green, borderRadius: radius.s },
   step: { width: 44, height: 40, alignItems: 'center', justifyContent: 'center' },
   stepText: { fontSize: 16, fontWeight: 'bold', color: colors.paper, minWidth: 24, textAlign: 'center' },
+  always: { flexDirection: 'row', alignItems: 'center', gap: space.m, minHeight: height.other },
   picker: { maxHeight: 280, backgroundColor: colors.paper, borderRadius: radius.m },
   choice: { minHeight: 56 },
 });

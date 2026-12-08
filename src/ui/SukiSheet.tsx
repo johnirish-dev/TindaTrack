@@ -15,11 +15,11 @@ import { space } from './theme';
 
 type Person = Awaited<ReturnType<Store['listBalances']>>[number];
 type Entry = Awaited<ReturnType<Store['sukiHistory']>>[number];
-type Action = 'pay' | 'old' | 'leave' | 'take' | 'use' | 'rename';
+type Action = 'pay' | 'lend' | 'old' | 'leave' | 'take' | 'use' | 'rename';
 
 function title(entry: Entry): string {
-  if (entry.type === 'charge') return entry.saleId ? 'Utang' : 'Old utang';
-  if (entry.type === 'payment') return entry.note === WRITE_OFF_NOTE ? 'Marked as paid' : 'Paid';
+  if (entry.type === 'charge') return entry.saleId ? 'Utang' : entry.via === 'lent' ? 'Cash' : 'Old utang';
+  if (entry.type === 'payment') return entry.note === WRITE_OFF_NOTE ? 'Marked as paid' : entry.via === 'gcash' ? 'Paid by GCash' : 'Paid';
   return entry.type === 'deposit' ? 'Left money' : 'Took left money';
 }
 
@@ -100,7 +100,10 @@ export function SukiSheet({ store, person, onChanged, onClose, onErased }: Props
         </Text>
         <Text style={cards.sub}>Left money {formatPeso(left)}</Text>
       </View>
-      <BigButton label="Pay" onPress={() => setAction('pay')} />
+      <View style={styles.grid}>
+        {half(<BigButton label="Pay" onPress={() => setAction('pay')} />)}
+        {half(<BigButton label="Lend cash" onPress={() => setAction('lend')} />)}
+      </View>
       {owed > 0 && left > 0 && <BigButton plain label="Use left money to pay" onPress={() => setAction('use')} />}
       <View style={styles.grid}>
         {half(<BigButton plain label="Leave money" onPress={() => setAction('leave')} />)}
@@ -144,6 +147,7 @@ const half = (button: ReactNode) => <View style={styles.half}>{button}</View>;
 
 const TITLES: Record<Action, string> = {
   pay: 'Payment',
+  lend: 'Lend cash',
   old: 'Add old utang',
   leave: 'Leave money',
   take: 'Take left money',
@@ -156,6 +160,7 @@ function ActionSheet(props: { store: Store; person: Person; action: Action; onDo
   const [text, setText] = useState(action === 'rename' ? person.name : '');
   const [note, setNote] = useState('');
   const [message, setMessage] = useState('');
+  const [gcash, setGcash] = useState(false);
   const saving = useRef(false);
 
   const amount = parsePeso(text);
@@ -169,7 +174,7 @@ function ActionSheet(props: { store: Store; person: Person; action: Action; onDo
         : action === 'use'
           ? Math.min(person.owedCentavos, person.leftCentavos)
           : 0;
-  const takesNote = action === 'old' || action === 'leave' || action === 'take';
+  const takesNote = action === 'lend' || action === 'old' || action === 'leave' || action === 'take';
 
   async function save() {
     if (saving.current) return;
@@ -179,7 +184,8 @@ function ActionSheet(props: { store: Store; person: Person; action: Action; onDo
       if (action === 'rename') await store.renameSuki(person.id, text);
       else {
         if (!amount) throw new Error('Type an amount');
-        if (action === 'pay') await store.payUtang(person.id, amount);
+        if (action === 'pay') await store.payUtang(person.id, amount, gcash ? 'gcash' : undefined);
+        else if (action === 'lend') await store.lendCash(person.id, amount, said);
         else if (action === 'old') await store.addOldUtang(person.id, amount, said);
         else if (action === 'leave') await store.leaveMoney(person.id, amount, said);
         else if (action === 'take') await store.takeMoney(person.id, amount, said);
@@ -206,6 +212,13 @@ function ActionSheet(props: { store: Store; person: Person; action: Action; onDo
         keyboardType={action === 'rename' ? 'default' : 'decimal-pad'}
       />
       {all > 0 && <BigButton plain label={`All ${formatPeso(all)}`} onPress={() => setText(pesoText(all))} />}
+      {action === 'pay' && (
+        <View style={styles.grid}>
+          {half(<BigButton plain={gcash} label="Cash" onPress={() => setGcash(false)} />)}
+          {half(<BigButton plain={!gcash} label="GCash" onPress={() => setGcash(true)} />)}
+        </View>
+      )}
+      {action === 'lend' && <Text style={cards.sub}>Adds to their utang. Not a sale, no profit.</Text>}
       {extra > 0 && <Text style={cards.name}>{formatPeso(extra)} will be kept as left money</Text>}
       {takesNote && (
         <TextInput

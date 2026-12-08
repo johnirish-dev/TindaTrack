@@ -39,6 +39,7 @@ function formOf(saved: Saved): ProductForm {
     ...emptyForm(saved.baseUnit),
     name: saved.name,
     category: saved.category,
+    source: saved.source ?? undefined,
     lowStock: saved.lowStockQty ? qtyText(saved.lowStockQty, saved.baseUnit) : '',
     sizes: saved.units.map((unit) => ({
       id: unit.id,
@@ -150,9 +151,9 @@ export function ProductEditor({ store, productId, onDone }: Props) {
   async function save() {
     setBusy(true);
     try {
-      const product = toProduct(form!);
+      const product = toProduct(form!.source ? { ...form!, paid: '', paidFor: '' } : form!);
       // Without a cost there is no profit figure, so a new product needs one.
-      if (!productId && !typedCost(form!)) throw new Error('Enter the cost: amount paid and for how many');
+      if (!productId && !form!.source && !typedCost(form!)) throw new Error('Enter the cost: amount paid and for how many');
       const question = oddAmount(product);
       if (question && !(await confirm('Check the amount', question, 'Yes, save'))) return setBusy(false);
       if (productId) await store.updateProduct(productId, product);
@@ -194,6 +195,20 @@ export function ProductEditor({ store, productId, onDone }: Props) {
         </View>
       )}
 
+      <Text style={styles.heading}>Where it comes from</Text>
+      <View style={styles.row}>
+        {([undefined, 'grown', 'made'] as const).map((source) => (
+          <Choice
+            key={source ?? 'bought'}
+            label={source === 'grown' ? 'I grow it' : source === 'made' ? 'I make it' : 'I buy it'}
+            chosen={form.source === source}
+            onPress={() => change({ source })}
+          />
+        ))}
+      </View>
+
+      {!form.source && (
+        <>
       <Text style={styles.heading}>
         {!productId ? 'Cost' : saved?.inventory.costKnown ? 'Price calculator only (not saved)' : 'Cost (not set yet)'}
       </Text>
@@ -208,6 +223,8 @@ export function ProductEditor({ store, productId, onDone }: Props) {
         <Text style={styles.note}>
           Cost: {formatPeso(costPerUnit)} per {loose ? 'kilo' : 'piece'}
         </Text>
+      )}
+        </>
       )}
 
       <Text style={styles.heading}>Sizes and prices</Text>

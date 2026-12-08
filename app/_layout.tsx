@@ -35,6 +35,7 @@ export default function RootLayout() {
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="product" />
         <Stack.Screen name="quick-add" options={{ title: 'Quick add' }} />
+        <Stack.Screen name="services" options={{ title: 'GCash and load' }} />
         <Stack.Screen name="buy" options={{ title: 'Buy stock' }} />
         <Stack.Screen name="demo" options={{ title: 'Demo data' }} />
         <Stack.Screen name="scan-test" options={{ title: 'Scan test' }} />

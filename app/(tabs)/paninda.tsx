@@ -13,6 +13,7 @@ import { Header, HeaderAction } from '../../src/ui/Header';
 import { Press } from '../../src/ui/Press';
 import { ScanToProduct } from '../../src/ui/ScanToProduct';
 import { Screen } from '../../src/ui/Screen';
+import { StockInDrawer } from '../../src/ui/StockInDrawer';
 import { Text, TextInput } from '../../src/ui/Text';
 import { colors, height, radius, space, text } from '../../src/ui/theme';
 
@@ -26,6 +27,7 @@ export default function Paninda() {
   const [error, setError] = useState('');
   const [counting, setCounting] = useState<Product | null>(null);
   const [counts, setCounts] = useState(0);
+  const [adding, setAdding] = useState<string | null>(null);
 
   // Read again each time this tab is opened.
   useFocusEffect(
@@ -89,6 +91,12 @@ export default function Paninda() {
             <View style={cards.grow}>
               <Text style={cards.name}>{item.name}</Text>
               <Text style={cards.sub}>{item.category}</Text>
+              {!!item.source && (
+                <Pressable accessibilityRole="button" hitSlop={8} style={styles.own} onPress={() => setAdding(item.id)}>
+                  <Ionicons name="add" size={14} color={colors.greenDeep} />
+                  <Text style={styles.ownText}>{item.source === 'made' ? 'Make more' : 'Add harvest'}</Text>
+                </Pressable>
+              )}
             </View>
             <View style={cards.right}>
               <Text style={cards.name}>
@@ -112,6 +120,17 @@ export default function Paninda() {
           </Pressable>
         )}
       />
+      {adding && (
+        <StockInDrawer
+          store={store}
+          productId={adding}
+          onClose={() => setAdding(null)}
+          onSaved={() => {
+            setAdding(null);
+            setCounts((n) => n + 1);
+          }}
+        />
+      )}
       {counting && (
         <CountDrawer
           store={store}
@@ -131,6 +150,8 @@ const styles = StyleSheet.create({
   find: { flexDirection: 'row', gap: space.s },
   buy: { flexDirection: 'row', gap: space.s, marginVertical: space.s, minHeight: height.other, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.tint, borderRadius: radius.s },
   buyText: { fontSize: text.body, fontWeight: 'bold', color: colors.greenDeep },
+  own: { flexDirection: 'row', alignSelf: 'flex-start', alignItems: 'center', gap: space.xs, minHeight: 32, marginTop: space.xs, paddingHorizontal: space.s, borderRadius: 8, backgroundColor: colors.tint },
+  ownText: { fontSize: 12, fontWeight: 'bold', color: colors.greenDeep },
   count: { flexDirection: 'row', alignItems: 'center', gap: space.xs, minHeight: 32 },
   list: { paddingBottom: space.l },
   item: { flexDirection: 'row', alignItems: 'center', gap: space.m, minHeight: 64, paddingHorizontal: space.l, paddingVertical: space.m, backgroundColor: colors.paper },

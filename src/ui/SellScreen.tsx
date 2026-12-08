@@ -47,7 +47,7 @@ function Count({ line, onChange }: { line: CartLine; onChange: (count: number) =
 }
 
 /** focusKey changes whenever the screen should read the products again. */
-export function SellScreen({ store, focusKey }: { store: Store; focusKey: number }) {
+export function SellScreen({ store, focusKey, onServices }: { store: Store; focusKey: number; onServices?: () => void }) {
   const [units, setUnits] = useState<SellUnit[]>([]);
   const [cart, setCart] = useState<CartLine[] | null>(null);
   const [search, setSearch] = useState('');
@@ -172,7 +172,10 @@ export function SellScreen({ store, focusKey }: { store: Store; focusKey: number
     }
   }
 
-  async function sell(payment: 'cash' | 'utang', extra: { cashCentavos?: number; suki?: { id: string; name: string } }) {
+  async function sell(
+    payment: 'cash' | 'utang',
+    extra: { cashCentavos?: number; suki?: { id: string; name: string }; via?: 'gcash' },
+  ) {
     const lines = cartNow.current;
     if (saving.current || !lines.length) return;
     saving.current = true;
@@ -183,6 +186,7 @@ export function SellScreen({ store, focusKey }: { store: Store; focusKey: number
       const change = payment === 'cash' ? changeFor(total, extra.cashCentavos!) : 0;
       const saleId = await store.recordSale({
         payment,
+        via: extra.via,
         sukiId: extra.suki?.id,
         userName: (await store.getSetting(SELLER)) || 'Owner',
         lines: toSaleLines(lines),
@@ -194,7 +198,11 @@ export function SellScreen({ store, focusKey }: { store: Store; focusKey: number
       const below = stock.filter((p) => p.stock < 0 && lines.some((line) => line.productId === p.id)).map((p) => p.name);
       setSold({
         saleId,
-        title: payment === 'cash' ? `Change ${formatPeso(change)}` : `Utang saved · ${formatPeso(total)}`,
+        title: extra.via
+          ? `GCash ${formatPeso(total)}`
+          : payment === 'cash'
+            ? `Change ${formatPeso(change)}`
+            : `Utang saved · ${formatPeso(total)}`,
         detail:
           `Sale of ${formatPeso(total)} saved.` +
           (below.length ? ` Please count: ${below.join(', ')} (the app shows less than zero).` : ''),
@@ -204,6 +212,13 @@ export function SellScreen({ store, focusKey }: { store: Store; focusKey: number
     } finally {
       saving.current = false;
     }
+  }
+
+  /** The app cannot see GCash, so the seller checks before it is saved. */
+  async function payByGcash() {
+    const total = cartTotal(cartNow.current);
+    const arrived = await confirm(`GCash ${formatPeso(total)}`, 'Check your GCash first: did the money arrive?', 'Yes, it arrived');
+    if (arrived) await sell('cash', { cashCentavos: total, via: 'gcash' });
   }
 
   const clear = async () => {
@@ -276,9 +291,12 @@ export function SellScreen({ store, focusKey }: { store: Store; focusKey: number
     <View style={styles.screen}>
       <View style={styles.top}>
         <Text style={styles.heading}>Benta</Text>
-        <Press accessibilityRole="button" style={styles.action} onPress={() => setChecking(true)}>
-          <Ionicons name="pricetag-outline" size={20} color={colors.greenDeep} />
-          <Text style={styles.actionText}>Price check</Text>
+        <Press accessibilityRole="button" style={styles.action} onPress={() => onServices?.()}>
+          <Ionicons name="swap-horizontal-outline" size={20} color={colors.greenDeep} />
+          <Text style={styles.actionText}>GCash, load</Text>
+        </Press>
+        <Press accessibilityRole="button" accessibilityLabel="Price check" style={styles.action} onPress={() => setChecking(true)}>
+          <Ionicons name="pricetag-outline" size={24} color={colors.greenDeep} />
         </Press>
         <Press
           accessibilityRole="button"
@@ -403,6 +421,9 @@ export function SellScreen({ store, focusKey }: { store: Store; focusKey: number
             </Press>
             <Press accessibilityRole="button" style={styles.payButton} onPress={() => setPaying('cash')}>
               <Text style={styles.payText}>Cash</Text>
+            </Press>
+            <Press accessibilityRole="button" style={styles.payButton} onPress={payByGcash}>
+              <Text style={styles.payText}>GCash</Text>
             </Press>
             <Press accessibilityRole="button" style={styles.payButton} onPress={() => setPaying('utang')}>
               <Text style={styles.payText}>Utang</Text>

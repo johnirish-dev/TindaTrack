@@ -102,7 +102,7 @@ export function RecentSales(props: { store: Store; onUndone: (saleId: string) =>
         <View key={sale.id} style={styles.sale}>
           <Text style={styles.total}>{formatPeso(sale.totalCentavos)}</Text>
           <Text style={styles.text}>
-            {manilaDay(sale.at)} {clock(sale.at)} · {sale.payment} ·{' '}
+            {manilaDay(sale.at)} {clock(sale.at)} · {sale.via === 'gcash' ? 'GCash' : sale.payment} ·{' '}
             {sale.userName}
           </Text>
           <Text style={styles.text}>{sale.items}</Text>

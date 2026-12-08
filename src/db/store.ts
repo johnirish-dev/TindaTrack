@@ -63,6 +63,8 @@ export type NewProduct = {
   category: string;
   baseUnit: 'piece' | 'gram';
   lowStockQty: number;
+  /** Unset means it is bought. */
+  source?: 'grown' | 'made';
   units: NewUnit[];
   /** Stock already on the shelf, and what it cost if known. */
   opening?: { qty: number; paidCentavos?: number; at?: number };
@@ -70,8 +72,12 @@ export type NewProduct = {
   cost?: { paidCentavos: number; forQty: number };
 };
 
+export type Service = 'cashin' | 'cashout' | 'load';
+
 export type NewSale = {
   payment: 'cash' | 'utang';
+  /** Only with cash: the money came by GCash. */
+  via?: 'gcash';
   sukiId?: string;
   userName: string;
   at?: number;
@@ -243,8 +249,15 @@ export async function openStore(db: Db, { newId, now }: Options) {
    * last, else a buying size, else one piece or kilo priced from the cost.
    */
   async function outlook() {
-    const products = await db.all<{ id: string; name: string; baseUnit: 'piece' | 'gram'; lowStockQty: number }>(
-      'SELECT id, name, baseUnit, lowStockQty FROM products WHERE deletedAt IS NULL ORDER BY name',
+    const products = await db.all<{
+      id: string;
+      name: string;
+      baseUnit: 'piece' | 'gram';
+      lowStockQty: number;
+      source: 'grown' | 'made' | null;
+      madeFrom: string | null;
+    }>(
+      'SELECT id, name, baseUnit, lowStockQty, source, madeFrom FROM products WHERE deletedAt IS NULL ORDER BY name',
     );
     const rows = await db.all<{ productId: string }>('SELECT * FROM stock_movements WHERE deletedAt IS NULL ORDER BY at, seq');
     const moves = rows.map((row) => clean<Movement & { productId: string }>(row));
@@ -305,17 +318,18 @@ export async function openStore(db: Db, { newId, now }: Options) {
 
   async function totals(between: [number, number]) {
     const sold = 's.at >= ? AND s.at < ? AND s.voidedAt IS NULL AND s.deletedAt IS NULL';
-    const [sales] = await db.all<{ count: number; total: number; utang: number }>(
+    const [sales] = await db.all<{ count: number; total: number; utang: number; gcash: number }>(
       `SELECT COUNT(*) AS count, COALESCE(SUM(s.totalCentavos), 0) AS total,
+         COALESCE(SUM(CASE WHEN s.via = 'gcash' THEN s.totalCentavos END), 0) AS gcash,
          COALESCE(SUM(CASE WHEN s.payment = 'utang' THEN s.totalCentavos END), 0) AS utang
        FROM sales s WHERE ${sold}`,
       between,
     );
     // A saved cost of zero means the cost was not known when it was sold.
     const [profit] = await db.all<{ profit: number; noCost: number }>(
-      `SELECT COALESCE(SUM(CASE WHEN l.costCentavos > 0 THEN l.totalCentavos - l.costCentavos END), 0) AS profit,
-         COUNT(DISTINCT CASE WHEN l.costCentavos = 0 THEN l.productId END) AS noCost
-       FROM sale_lines l JOIN sales s ON s.id = l.saleId WHERE ${sold}`,
+      `SELECT COALESCE(SUM(CASE WHEN l.costCentavos > 0 OR p.source = 'grown' THEN l.totalCentavos - l.costCentavos END), 0) AS profit,
+         COUNT(DISTINCT CASE WHEN l.costCentavos = 0 AND p.source IS NOT 'grown' THEN l.productId END) AS noCost
+       FROM sale_lines l JOIN sales s ON s.id = l.saleId JOIN products p ON p.id = l.productId WHERE ${sold}`,
       between,
     );
     const [paid] = await db.all<{ paid: number }>(
@@ -324,6 +338,17 @@ export async function openStore(db: Db, { newId, now }: Options) {
          AND COALESCE(e.note, '') <> ?
          AND NOT EXISTS (SELECT 1 FROM utang_entries r WHERE r.reversesId = e.id)`,
       [...between, WRITE_OFF_NOTE],
+    );
+    const [lent] = await db.all<{ total: number }>(
+      `SELECT COALESCE(SUM(e.amountCentavos), 0) AS total FROM utang_entries e
+       WHERE e.type = 'charge' AND e.via = 'lent' AND e.at >= ? AND e.at < ? AND e.reversesId IS NULL
+         AND e.deletedAt IS NULL AND NOT EXISTS (SELECT 1 FROM utang_entries r WHERE r.reversesId = e.id)`,
+      between,
+    );
+    const [fees] = await db.all<{ total: number }>(
+      `SELECT COALESCE(SUM(feeCentavos), 0) AS total FROM services
+       WHERE at >= ? AND at < ? AND voidedAt IS NULL AND deletedAt IS NULL`,
+      between,
     );
     const top = await db.all<{ name: string; total: number }>(
       `SELECT p.name, SUM(l.totalCentavos) AS total FROM sale_lines l
@@ -334,7 +359,11 @@ export async function openStore(db: Db, { newId, now }: Options) {
     return {
       salesCount: sales.count,
       salesCentavos: sales.total,
-      utangGivenCentavos: sales.utang,
+      utangGivenCentavos: sales.utang + lent.total,
+      cashSalesCentavos: sales.total - sales.utang - sales.gcash,
+      gcashSalesCentavos: sales.gcash,
+      feesCentavos: fees.total,
+      lentCentavos: lent.total,
       utangPaidCentavos: paid.paid,
       profitCentavos: profit.profit,
       productsWithoutCost: profit.noCost,
@@ -411,7 +440,8 @@ export async function openStore(db: Db, { newId, now }: Options) {
       const sales = await db.all<Amount>(`SELECT s.at, s.totalCentavos AS centavos FROM sales s WHERE ${sold}`, between);
       const profits = await db.all<Amount>(
         `SELECT s.at, l.totalCentavos - l.costCentavos AS centavos FROM sale_lines l
-         JOIN sales s ON s.id = l.saleId WHERE l.costCentavos > 0 AND ${sold}`,
+         JOIN sales s ON s.id = l.saleId JOIN products p ON p.id = l.productId
+         WHERE (l.costCentavos > 0 OR p.source = 'grown') AND ${sold}`,
         between,
       );
       return { ...(await totals(between)), points: series(sales, profits, today, days) };
@@ -457,7 +487,7 @@ export async function openStore(db: Db, { newId, now }: Options) {
         .reduce((sum, item) => sum + shareOf(stillNeeded(item), item.packQty, item.packCostCentavos), trip.spentCentavos);
       const list = suggestList(
         all.flatMap((p) =>
-          p.pack && !onTrip.has(p.id) && !kept.some((item) => item.productId === p.id)
+          p.pack && !p.source && !onTrip.has(p.id) && !kept.some((item) => item.productId === p.id)
             ? [{ productId: p.id, stock: p.stock, avgPerDay: p.avgPerDay, lowStockQty: p.lowStockQty, profitPerUnit: p.profitPerUnit, ...p.pack }]
             : [],
         ),
@@ -474,7 +504,7 @@ export async function openStore(db: Db, { newId, now }: Options) {
           await insert(tx, 'shopping_items', { productId, packs, packQty, packCostCentavos, boughtQty: 0 });
         }
       });
-      return { items: list.length + kept.length, noCost: all.filter((p) => !p.pack).length };
+      return { items: list.length + kept.length, noCost: all.filter((p) => !p.pack && !p.source).length };
     },
 
     /** Zero packs takes the item off the list. */
@@ -569,8 +599,14 @@ export async function openStore(db: Db, { newId, now }: Options) {
 
     /** One product with its sizes, barcodes and what the stock cost. */
     async getProduct(productId: string) {
-      const [product] = await db.all<{ name: string; category: string; baseUnit: 'piece' | 'gram'; lowStockQty: number }>(
-        'SELECT name, category, baseUnit, lowStockQty FROM products WHERE id = ? AND deletedAt IS NULL',
+      const [product] = await db.all<{
+        name: string;
+        category: string;
+        baseUnit: 'piece' | 'gram';
+        lowStockQty: number;
+        source: 'grown' | 'made' | null;
+      }>(
+        'SELECT name, category, baseUnit, lowStockQty, source FROM products WHERE id = ? AND deletedAt IS NULL',
         [productId],
       );
       if (!product) throw new Error('This product no longer exists');
@@ -602,7 +638,7 @@ export async function openStore(db: Db, { newId, now }: Options) {
     /** Changes the details and sizes. Stock changes only through its own entries. */
     updateProduct(productId: string, product: NewProduct): Promise<void> {
       return write(async (tx) => {
-        const { name, category, baseUnit, lowStockQty, units } = product;
+        const { name, category, baseUnit, lowStockQty, units, source } = product;
         const [before] = await tx.all<{ baseUnit: string }>('SELECT baseUnit FROM products WHERE id = ? AND deletedAt IS NULL', [
           productId,
         ]);
@@ -614,8 +650,8 @@ export async function openStore(db: Db, { newId, now }: Options) {
         await assertBarcodesFree(tx, units, productId);
         const time = now();
         await tx.run(
-          'UPDATE products SET name = ?, category = ?, baseUnit = ?, lowStockQty = ?, updatedAt = ? WHERE id = ?',
-          [name, category, baseUnit, lowStockQty, time, productId],
+          'UPDATE products SET name = ?, category = ?, baseUnit = ?, lowStockQty = ?, source = ?, updatedAt = ? WHERE id = ?',
+          [name, category, baseUnit, lowStockQty, source ?? null, time, productId],
         );
         await removeBarcodes(tx, productId);
         const kept = units.map((unit) => unit.id);
@@ -665,18 +701,19 @@ export async function openStore(db: Db, { newId, now }: Options) {
         name: string;
         category: string;
         baseUnit: 'piece' | 'gram';
+        source: 'grown' | 'made' | null;
         stock: number;
         priceCentavos: number | null;
         unitLabel: string | null;
         hasCost: number;
       }>(
-        `SELECT p.id, p.name, p.category, p.baseUnit,
+        `SELECT p.id, p.name, p.category, p.baseUnit, p.source,
            (SELECT COALESCE(SUM(m.qty), 0) FROM stock_movements m WHERE m.productId = p.id AND m.deletedAt IS NULL) AS stock,
            (SELECT u.priceCentavos ${mainUnit}) AS priceCentavos,
            (SELECT u.label ${mainUnit}) AS unitLabel,
-           EXISTS (SELECT 1 FROM stock_movements c WHERE c.productId = p.id AND c.paidCentavos IS NOT NULL
+           (p.source = 'grown' OR EXISTS (SELECT 1 FROM stock_movements c WHERE c.productId = p.id AND c.paidCentavos IS NOT NULL
              AND c.reversesId IS NULL AND c.deletedAt IS NULL
-             AND NOT EXISTS (SELECT 1 FROM stock_movements r WHERE r.reversesId = c.id)) AS hasCost
+             AND NOT EXISTS (SELECT 1 FROM stock_movements r WHERE r.reversesId = c.id))) IS TRUE AS hasCost
          FROM products p WHERE p.deletedAt IS NULL ORDER BY p.name`,
       );
     },
@@ -845,12 +882,12 @@ export async function openStore(db: Db, { newId, now }: Options) {
     },
 
     /** Selling is never blocked, even when stock shows zero. */
-    recordSale({ payment, sukiId, userName, lines, at = now(), clearCart }: NewSale): Promise<string> {
+    recordSale({ payment, via, sukiId, userName, lines, at = now(), clearCart }: NewSale): Promise<string> {
       return write(async (tx) => {
         if (lines.length === 0) throw new Error('No items');
         if (payment === 'utang' && !sukiId) throw new Error('Choose a customer');
         const totalCentavos = lines.reduce((sum, line) => sum + line.totalCentavos, 0);
-        const saleId = await insert(tx, 'sales', { at, payment, sukiId, totalCentavos, userName });
+        const saleId = await insert(tx, 'sales', { at, payment, via: payment === 'cash' ? via : undefined, sukiId, totalCentavos, userName });
         for (const line of lines) {
           assertWhole(line.baseQty, 'baseQty');
           assertWhole(line.totalCentavos, 'totalCentavos');
@@ -925,6 +962,7 @@ export async function openStore(db: Db, { newId, now }: Options) {
         id: string;
         at: number;
         payment: 'cash' | 'utang';
+        via: 'gcash' | null;
         totalCentavos: number;
         userName: string;
         voidedAt: number | null;
@@ -932,7 +970,7 @@ export async function openStore(db: Db, { newId, now }: Options) {
         sukiName: string | null;
         items: string;
       }>(
-        `SELECT s.id, s.at, s.payment, s.totalCentavos, s.userName, s.voidedAt, s.voidReason, k.name AS sukiName,
+        `SELECT s.id, s.at, s.payment, s.via, s.totalCentavos, s.userName, s.voidedAt, s.voidReason, k.name AS sukiName,
            (SELECT group_concat(l.count || ' × ' || p.name || ' (' || l.label || ')', ', ')
             FROM sale_lines l JOIN products p ON p.id = l.productId WHERE l.saleId = s.id) AS items
          FROM sales s LEFT JOIN suki k ON k.id = s.sukiId
@@ -984,10 +1022,11 @@ export async function openStore(db: Db, { newId, now }: Options) {
         at: number;
         saleId: string | null;
         note: string | null;
+        via: 'gcash' | 'lent' | null;
         undoneReason: string | null;
         items: string | null;
       }>(
-        `SELECT e.id, e.type, e.amountCentavos, e.at, e.saleId, e.note,
+        `SELECT e.id, e.type, e.amountCentavos, e.at, e.saleId, e.note, e.via,
            (SELECT r.reason FROM utang_entries r WHERE r.reversesId = e.id AND r.deletedAt IS NULL) AS undoneReason,
            (SELECT group_concat(l.count || ' × ' || p.name || ' (' || l.label || ')', ', ')
             FROM sale_lines l JOIN products p ON p.id = l.productId WHERE l.saleId = e.saleId) AS items
@@ -1003,6 +1042,106 @@ export async function openStore(db: Db, { newId, now }: Options) {
         assertWhole(amountCentavos, 'amountCentavos');
         if (amountCentavos <= 0) throw new Error('Amount must be more than zero');
         await addEntry(tx, sukiId, 'charge', amountCentavos, { note });
+      });
+    },
+
+    /** Cash handed to a customer, to be paid back. No extra, not a sale. */
+    lendCash(sukiId: string, amountCentavos: number, note?: string): Promise<void> {
+      return write(async (tx) => {
+        assertWhole(amountCentavos, 'amountCentavos');
+        if (amountCentavos <= 0) throw new Error('Amount must be more than zero');
+        await addEntry(tx, sukiId, 'charge', amountCentavos, { note, via: 'lent' });
+      });
+    },
+
+    /** A record only: the money itself moves in GCash and in the drawer. */
+    recordService(kind: Service, amountCentavos: number, feeCentavos: number): Promise<string> {
+      return write(async (tx) => {
+        assertWhole(amountCentavos, 'amountCentavos');
+        assertWhole(feeCentavos, 'feeCentavos');
+        if (amountCentavos <= 0) throw new Error('Type the amount');
+        if (feeCentavos < 0) throw new Error('The fee cannot be below zero');
+        return insert(tx, 'services', { kind, amountCentavos, feeCentavos, at: now() });
+      });
+    },
+
+    recentServices() {
+      return db.all<{ id: string; kind: Service; amountCentavos: number; feeCentavos: number; at: number; voidReason: string | null }>(
+        `SELECT id, kind, amountCentavos, feeCentavos, at, voidReason FROM services
+         WHERE deletedAt IS NULL ORDER BY at DESC, seq DESC LIMIT 20`,
+      );
+    },
+
+    voidService(id: string, reason: string): Promise<void> {
+      return write(async (tx) => {
+        if (!reason.trim()) throw new Error('A reason is needed');
+        const [row] = await tx.all<{ voidedAt: number | null }>('SELECT voidedAt FROM services WHERE id = ?', [id]);
+        if (!row || row.voidedAt !== null) throw new Error('That does not exist or was already undone');
+        await tx.run('UPDATE services SET voidedAt = ?, voidReason = ?, updatedAt = ? WHERE id = ?', [now(), reason.trim(), now(), id]);
+      });
+    },
+
+    /** Picked from the garden: stock goes up and nothing was paid. */
+    addHarvest(productId: string, qty: number): Promise<void> {
+      return write(async (tx) => {
+        assertWhole(qty, 'qty');
+        if (qty <= 0) throw new Error('Type how many');
+        running.delete(productId);
+        await insert(tx, 'stock_movements', { productId, type: 'count', qty, at: now(), why: 'harvest', batchId: newId() });
+      });
+    },
+
+    /**
+     * Uses up one product to make another, such as water into ice. The new
+     * stock costs what was used.
+     */
+    makeProduct({ productId, fromId, usedQty, madeQty }: { productId: string; fromId: string; usedQty: number; madeQty: number }): Promise<void> {
+      return write(async (tx) => {
+        assertWhole(usedQty, 'usedQty');
+        assertWhole(madeQty, 'madeQty');
+        if (usedQty <= 0 || madeQty <= 0) throw new Error('Type how many');
+        if (productId === fromId) throw new Error('Choose what it is made from');
+        const both = await tx.all('SELECT 1 FROM products WHERE id IN (?, ?) AND deletedAt IS NULL', [productId, fromId]);
+        if (both.length !== 2) throw new Error('This product no longer exists');
+        running.clear();
+        const { inventory } = await runningOf(tx, fromId);
+        const paidCentavos = inventory.costKnown ? costOf(inventory, usedQty) : undefined;
+        const at = now();
+        const batchId = newId();
+        await insert(tx, 'stock_movements', { productId: fromId, type: 'household', qty: -usedQty, at, why: 'used', batchId });
+        await insert(tx, 'stock_movements', { productId, type: 'count', qty: madeQty, paidCentavos, at, why: 'made', batchId });
+        await tx.run('UPDATE products SET madeFrom = ?, updatedAt = ? WHERE id = ?', [fromId, at, productId]);
+        running.clear();
+      });
+    },
+
+    /** The latest harvest or making of a product that was not undone. */
+    async lastBatch(productId: string) {
+      const [row] = await db.all<{ batchId: string; qty: number; usedQty: number | null; at: number }>(
+        `SELECT m.batchId, m.qty, m.at,
+           (SELECT -u.qty FROM stock_movements u WHERE u.batchId = m.batchId AND u.why = 'used' AND u.reversesId IS NULL) AS usedQty
+         FROM stock_movements m
+         WHERE m.productId = ? AND m.why IN ('harvest', 'made') AND m.reversesId IS NULL AND m.deletedAt IS NULL
+           AND NOT EXISTS (SELECT 1 FROM stock_movements r WHERE r.reversesId = m.id)
+         ORDER BY m.at DESC, m.seq DESC LIMIT 1`,
+        [productId],
+      );
+      return row;
+    },
+
+    /** Takes back both sides of a harvest or making. */
+    undoBatch(batchId: string, reason: string): Promise<void> {
+      return write(async (tx) => {
+        const rows = await tx.all<object>(
+          'SELECT * FROM stock_movements WHERE batchId = ? AND reversesId IS NULL AND deletedAt IS NULL',
+          [batchId],
+        );
+        if (!rows.length) throw new Error('That does not exist');
+        const time = now();
+        running.clear();
+        for (const movement of rows.map((row) => clean<Movement>(row))) {
+          await insert(tx, 'stock_movements', reversalOf([movement], movement.id, '', time, reason));
+        }
       });
     },
 
@@ -1043,14 +1182,14 @@ export async function openStore(db: Db, { newId, now }: Options) {
     },
 
     /** Money handed over for utang. Any extra becomes left money. */
-    payUtang(sukiId: string, amountCentavos: number): Promise<void> {
+    payUtang(sukiId: string, amountCentavos: number, via?: 'gcash'): Promise<void> {
       return write(async (tx) => {
         const split = splitPayment(await utangOf(tx, sukiId), amountCentavos);
         const at = now();
         const paid = split.paymentCentavos > 0;
-        if (paid) await addEntry(tx, sukiId, 'payment', split.paymentCentavos, { at });
+        if (paid) await addEntry(tx, sukiId, 'payment', split.paymentCentavos, { at, via });
         if (split.depositCentavos > 0) {
-          await addEntry(tx, sukiId, 'deposit', split.depositCentavos, { at, note: paid ? EXTRA_NOTE : undefined });
+          await addEntry(tx, sukiId, 'deposit', split.depositCentavos, { at, via, note: paid ? EXTRA_NOTE : undefined });
         }
       });
     },
