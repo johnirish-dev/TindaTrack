@@ -3,13 +3,13 @@
     "name": "TindaTrack",
     "slug": "tindatrack",
     "scheme": "tindatrack",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "android": {
       "package": "com.tindatrack.app",
-      "versionCode": 2,
+      "versionCode": 3,
       "allowBackup": false,
       "adaptiveIcon": {
         "backgroundColor": "#12594f",

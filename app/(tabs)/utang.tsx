@@ -7,14 +7,14 @@ import { Screen } from '../../src/ui/Screen';
 import { UtangScreen } from '../../src/ui/UtangScreen';
 
 export default function Utang() {
-  const { store, isDemo, revision } = useStore();
+  const { store, isDemo, revision, stamp } = useStore();
   const [visits, setVisits] = useState(0);
   // Read again each time this tab is opened.
   useFocusEffect(useCallback(() => setVisits((n) => n + 1), []));
 
   return (
     <Screen>
-      <UtangScreen key={revision} store={store} refresh={visits} forgetCopies={() => forgetCopies(isDemo)} />
+      <UtangScreen key={revision} store={store} refresh={visits + stamp} forgetCopies={() => forgetCopies(isDemo)} />
     </Screen>
   );
 }

@@ -12,6 +12,7 @@ import { Header, type IconName } from '../../src/ui/Header';
 import { EarlierCopies } from '../../src/ui/EarlierCopies';
 import { confirm } from '../../src/ui/confirm';
 import { SellerName } from '../../src/ui/SellerName';
+import { Sharing } from '../../src/ui/Sharing';
 import { Screen } from '../../src/ui/Screen';
 import { Text } from '../../src/ui/Text';
 import { colors, space } from '../../src/ui/theme';
@@ -19,7 +20,7 @@ import { colors, space } from '../../src/ui/theme';
 type Status = Awaited<ReturnType<typeof backupStatus>>;
 
 export default function More() {
-  const { store, isDemo, revision, changeData } = useStore();
+  const { store, isDemo, revision, changeData, dataChanged } = useStore();
   const [info, setInfo] = useState<Status>();
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -146,6 +147,7 @@ export default function More() {
         {!!message && <Text style={cards.sub}>{message}</Text>}
         {copies && <EarlierCopies copies={copies} onPick={goBack} onClose={() => setCopies(null)} />}
         <SellerName key={revision} store={store} />
+        <Sharing key={revision} store={store} onReceived={dataChanged} />
 
         <Text style={cards.heading}>Testing</Text>
         <View style={cards.card}>

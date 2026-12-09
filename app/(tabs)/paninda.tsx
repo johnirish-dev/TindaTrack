@@ -21,7 +21,7 @@ import { colors, height, radius, space, text } from '../../src/ui/theme';
 type Product = Awaited<ReturnType<Store['listProducts']>>[number];
 
 export default function Paninda() {
-  const { store, revision } = useStore();
+  const { store, revision, stamp } = useStore();
   const router = useRouter();
   const [products, setProducts] = useState<Product[]>();
   const [search, setSearch] = useState('');
@@ -41,7 +41,7 @@ export default function Paninda() {
         },
         (problem) => setError(String(problem)),
       );
-    }, [store, revision, counts]),
+    }, [store, revision, stamp, counts]),
   );
 
   const wanted = search.trim().toLowerCase();

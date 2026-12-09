@@ -6,7 +6,7 @@ import { Screen } from '../../src/ui/Screen';
 import { SellScreen } from '../../src/ui/SellScreen';
 
 export default function Benta() {
-  const { store, revision } = useStore();
+  const { store, revision, stamp } = useStore();
   const router = useRouter();
   const [focused, setFocused] = useState(0);
   // Products may have changed on another tab.
@@ -14,7 +14,7 @@ export default function Benta() {
 
   return (
     <Screen>
-      <SellScreen key={revision} store={store} focusKey={focused} onServices={() => router.push('/services')} />
+      <SellScreen key={revision} store={store} focusKey={focused + stamp} onServices={() => router.push('/services')} />
     </Screen>
   );
 }
