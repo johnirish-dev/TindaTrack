@@ -9,6 +9,7 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 
 import { StoreProvider } from '../src/db/StoreProvider';
+import { ConfirmHost } from '../src/ui/confirm';
 import { colors, fonts } from '../src/ui/theme';
 
 export default function RootLayout() {
@@ -40,6 +41,7 @@ export default function RootLayout() {
         <Stack.Screen name="demo" options={{ title: 'Demo data' }} />
         <Stack.Screen name="scan-test" options={{ title: 'Scan test' }} />
       </Stack>
+      <ConfirmHost />
       <StatusBar style="dark" />
     </StoreProvider>
   );

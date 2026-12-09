@@ -4,20 +4,22 @@
  */
 export const colors = {
   /** Behind everything, so white cards stand out. */
-  background: '#f0f3f1',
+  background: '#fafafa',
   paper: '#ffffff',
   ink: '#101a14',
   muted: '#4d5c53',
-  green: '#0d7a47',
-  greenDeep: '#0b3d25',
+  green: '#12594f',
+  greenDeep: '#0d4239',
   /** Behind things that are selected, saved or tappable but quiet. */
-  tint: '#e5f2ea',
-  line: '#dde4e0',
+  tint: '#e9f1ef',
+  line: '#e7e7e9',
   /** Borders of boxes you type in. */
   field: '#7d9187',
   /** The one quickest way to pay. */
-  gold: '#ffcc33',
-  onGold: '#261c00',
+  gold: '#12594f',
+  onGold: '#ffffff',
+  /** The logo's orange: only for counts and the profit line. */
+  accent: '#b85a14',
   danger: '#b3261e',
   /** Low stock and other things to look at soon. */
   amber: '#8a5200',

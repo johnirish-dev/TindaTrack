@@ -13,7 +13,7 @@ const W = 304;
 const H = 188;
 const LEFT = 36;
 const BASE = 164;
-export const PROFIT_COLOR = '#a86200';
+export const PROFIT_COLOR = '#b85a14';
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 
 /** A round number of pesos at or above the highest sale. */

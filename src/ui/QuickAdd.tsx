@@ -8,6 +8,7 @@ import { Pressable, ScrollView, StyleSheet } from 'react-native';
 import type { Store } from '../db/store';
 import { emptyForm, oddAmount, toProduct, type BaseUnit } from '../logic/productForm';
 import { confirm } from './confirm';
+import { Label } from './Label';
 import { Text, TextInput } from './Text';
 import { colors, height, radius } from './theme';
 
@@ -44,9 +45,9 @@ export function QuickAdd({ store, barcode, onDone, noStock }: Props) {
     }
   }
 
-  const field = (label: string, value: string, onChange: (text: string) => void, decimal = false) => (
+  const field = (label: string, value: string, onChange: (text: string) => void, decimal = false, required = false) => (
     <>
-      <Text style={styles.label}>{label}</Text>
+      <Label style={styles.label} text={label} required={required} />
       <TextInput
         accessibilityLabel={label}
         style={styles.input}
@@ -64,7 +65,7 @@ export function QuickAdd({ store, barcode, onDone, noStock }: Props) {
   return (
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       {!!barcode && <Text style={styles.label}>New barcode: {barcode}</Text>}
-      {field('Name', name, setName)}
+      {field('Name', name, setName, false, true)}
       {(['piece', 'gram'] as BaseUnit[]).map((unit) => (
         <Pressable
           key={unit}
@@ -78,7 +79,7 @@ export function QuickAdd({ store, barcode, onDone, noStock }: Props) {
           </Text>
         </Pressable>
       ))}
-      {field(loose ? 'Price for 1 kilo' : 'Price', price, setPrice, true)}
+      {field(loose ? 'Price for 1 kilo' : 'Price', price, setPrice, true, true)}
       {!noStock && field(loose ? 'Stock now (kilo, optional)' : 'Stock now (pieces, optional)', stock, setStock, true)}
       {!noStock && field('Total amount paid (optional)', paid, setPaid, true)}
       {!noStock && field(loose ? 'For how many kilos' : 'For how many pieces', paidFor, setPaidFor, true)}

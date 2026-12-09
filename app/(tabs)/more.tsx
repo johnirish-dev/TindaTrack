@@ -78,6 +78,7 @@ export default function More() {
         `All ${chosen.demo ? 'DEMO' : 'real'} data will be replaced by the backup from ${manilaDay(chosen.createdAt)} ` +
           `(${chosen.tables.products.filter((row) => row.deletedAt === null).length} products, ${chosen.tables.sales.filter((row) => row.voidedAt === null).length} sales).`,
         'Restore',
+        true,
       );
       if (!ok) return '';
       const started = Date.now();
@@ -94,7 +95,7 @@ export default function More() {
   const goBack = (copy: Backup) => {
     setCopies(null);
     return run(async () => {
-      if (!(await confirm('Go back to this copy?', 'Everything now on the phone will be replaced.', 'Go back'))) return '';
+      if (!(await confirm('Go back to this copy?', 'Everything now on the phone will be replaced.', 'Go back', true))) return '';
       await replaceWith(copy);
       await read();
       return 'The earlier data is back.';

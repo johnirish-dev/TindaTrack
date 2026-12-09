@@ -6,6 +6,7 @@ import type { Store } from '../db/store';
 import { formatPeso } from '../logic/money';
 import { sortByDebt } from '../logic/utang';
 import { cards } from './cards';
+import { Label } from './Label';
 import { Header, HeaderAction } from './Header';
 import { BigButton, Sheet } from './Sheet';
 import { SukiSheet } from './SukiSheet';
@@ -114,6 +115,7 @@ export function UtangScreen({ store, refresh = 0, forgetCopies }: Props) {
 
       {adding && (
         <Sheet title="Add customer" onClose={() => setAdding(false)}>
+          <Label text="Customer name" required />
           <TextInput accessibilityLabel="Customer name" style={cards.field} value={name} onChangeText={setName} autoFocus />
           <BigButton label="Save" disabled={!name.trim()} onPress={add} />
           <BigButton plain label="Back" onPress={() => setAdding(false)} />

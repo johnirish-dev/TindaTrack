@@ -5,6 +5,7 @@ import type { Store } from '../db/store';
 import { parseQty } from '../logic/productForm';
 import { formatStock } from '../logic/quantity';
 import { cards } from './cards';
+import { Label } from './Label';
 import { BigButton, Drawer } from './Sheet';
 import { Text, TextInput } from './Text';
 
@@ -40,7 +41,7 @@ export function CountDrawer({ store, product, onSaved, onClose }: Props) {
       <Text style={cards.sub}>
         {product.stock < 0 ? 'The app is not sure how many are left.' : `The app shows ${formatStock(product.stock, product.baseUnit)}.`}
       </Text>
-      <Text style={cards.sub}>{question}</Text>
+      <Label text={question} required />
       <TextInput accessibilityLabel={question} style={cards.field} value={seen} onChangeText={setSeen} keyboardType="decimal-pad" autoFocus />
       {!!message && <Text style={cards.tag}>{message}</Text>}
       <BigButton label="Save count" onPress={save} />

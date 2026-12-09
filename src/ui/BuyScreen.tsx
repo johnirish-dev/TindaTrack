@@ -14,6 +14,7 @@ import { formatStock } from '../logic/quantity';
 import { costOf, stillNeeded } from '../logic/shopping';
 import { BarcodeScanner } from './BarcodeScanner';
 import { cards } from './cards';
+import { Label } from './Label';
 import { PriceSuggestions } from './PriceSuggestions';
 import { QuickAdd } from './QuickAdd';
 import { RecentRestocks } from './RecentRestocks';
@@ -235,6 +236,7 @@ export function BuyScreen({ store, onDone }: { store: Store; onDone: () => void 
     return (
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={styles.title}>How much is your budget?</Text>
+        <Label text="Budget" required />
         <TextInput accessibilityLabel="Budget" style={cards.field} value={money} onChangeText={setMoney} keyboardType="decimal-pad" />
         <View style={styles.pair}>
           {[500, 1000, 2000].map((pesos) => (
@@ -379,7 +381,7 @@ export function BuyScreen({ store, onDone }: { store: Store; onDone: () => void 
               </Pressable>
             </View>
           </View>
-          <Text style={cards.sub}>{perLabel}</Text>
+          <Label text={perLabel} required />
           <TextInput
             accessibilityLabel={perLabel}
             style={cards.field}
@@ -388,7 +390,7 @@ export function BuyScreen({ store, onDone }: { store: Store; onDone: () => void 
             selectTextOnFocus
             onChangeText={(per) => change(product, { per })}
           />
-          <Text style={cards.sub}>Total paid</Text>
+          <Label text="Total paid" required />
           <TextInput
             accessibilityLabel="Total paid"
             style={cards.field}

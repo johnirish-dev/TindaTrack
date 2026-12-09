@@ -1,48 +1,64 @@
-/** Who is selling right now; saved on each sale. */
+/** Who is selling; saved on each sale. */
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { View } from 'react-native';
 
 import type { Store } from '../db/store';
+import { cards } from './cards';
+import { Popup } from './Popup';
+import { Press } from './Press';
 import { SELLER } from './SellScreen';
 import { Text, TextInput } from './Text';
-import { colors, radius } from './theme';
+import { colors } from './theme';
 
 export function SellerName({ store }: { store: Store }) {
   const [name, setName] = useState('');
-  const [note, setNote] = useState('');
+  const [typed, setTyped] = useState<string | null>(null);
+  const [message, setMessage] = useState('');
 
   useEffect(() => {
     store.getSetting(SELLER).then((saved) => setName(saved ?? ''));
   }, [store]);
 
-  // Saved while typing: switching tabs may not leave the box first.
-  function change(text: string) {
-    setName(text);
-    store.setSetting(SELLER, text.trim()).then(
-      () => setNote('Saved'),
-      (error) => setNote(String(error)),
+  function save() {
+    const next = (typed ?? '').trim();
+    if (!next) return setMessage('Type your name');
+    store.setSetting(SELLER, next).then(
+      () => {
+        setName(next);
+        setTyped(null);
+      },
+      (error) => setMessage(String(error)),
     );
   }
 
   return (
-    <View style={styles.box}>
-      <Text style={styles.label}>Seller name</Text>
-      <TextInput
-        accessibilityLabel="Seller name"
-        style={styles.input}
-        value={name}
-        placeholder="Owner"
-        placeholderTextColor={colors.muted}
-        onChangeText={change}
-        autoCorrect={false}
-      />
-      {!!note && <Text style={styles.label}>{note}</Text>}
-    </View>
+    <>
+      <Text style={cards.heading}>Your name</Text>
+      <View style={cards.card}>
+        <Press
+          accessibilityRole="button"
+          accessibilityLabel="Change your name"
+          style={cards.row}
+          onPress={() => {
+            setMessage('');
+            setTyped(name);
+          }}
+        >
+          <View style={cards.grow}>
+            <Text style={cards.name}>{name || 'Owner'}</Text>
+            <Text style={cards.sub}>Saved on each sale</Text>
+          </View>
+          <Ionicons name="create-outline" size={24} color={colors.greenDeep} />
+        </Press>
+      </View>
+      {typed !== null && (
+        <Popup title="Change your name" yes="Change" onYes={save} onNo={() => setTyped(null)}>
+          <Text style={cards.sub}>Past sales keep the old name.</Text>
+          <TextInput accessibilityLabel="Your name" style={cards.field} value={typed} onChangeText={setTyped} maxLength={30} autoCorrect={false} autoFocus />
+          {!!message && <Text style={cards.tag}>{message}</Text>}
+        </Popup>
+      )}
+    </>
   );
 }
-
-const styles = StyleSheet.create({
-  box: { gap: 4 },
-  label: { fontSize: 14, color: colors.ink },
-  input: { borderWidth: 1.5, borderColor: colors.field, backgroundColor: colors.paper, borderRadius: radius.s, padding: 12, fontSize: 16, color: colors.ink },
-});

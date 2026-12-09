@@ -6,11 +6,12 @@ import type { Service, Store } from '../db/store';
 import { formatPeso, parsePeso } from '../logic/money';
 import { manilaDay } from '../logic/time';
 import { cards } from './cards';
-import { Press } from './Press';
+import { Label } from './Label';
+import { Select } from './Select';
 import { UndoReason } from './RecentSales';
 import { BigButton } from './Sheet';
 import { Text, TextInput } from './Text';
-import { colors, radius, space } from './theme';
+import { space } from './theme';
 
 type Row = Awaited<ReturnType<Store['recentServices']>>[number];
 
@@ -61,9 +62,9 @@ export function ServicesScreen({ store }: { store: Store }) {
   }
 
   const label = kind === 'load' ? 'Load amount' : 'Amount';
-  const box = (name: string, value: string, set: (text: string) => void) => (
+  const box = (name: string, value: string, set: (text: string) => void, required = false) => (
     <>
-      <Text style={cards.sub}>{name}</Text>
+      <Label text={name} required={required} />
       <TextInput
         accessibilityLabel={name}
         style={cards.field}
@@ -79,23 +80,16 @@ export function ServicesScreen({ store }: { store: Store }) {
 
   return (
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <View style={styles.segments}>
-        {(Object.keys(NAMES) as Service[]).map((k) => (
-          <Press
-            key={k}
-            accessibilityRole="button"
-            accessibilityState={{ selected: k === kind }}
-            style={[styles.segment, k === kind && styles.selected]}
-            onPress={() => {
-              setKind(k);
-              setMessage('');
-            }}
-          >
-            <Text style={[styles.segmentText, k === kind && styles.selectedText]}>{NAMES[k]}</Text>
-          </Press>
-        ))}
-      </View>
-      {box(label, amountText, setAmount)}
+      <Select
+        label="What is it?"
+        value={kind}
+        options={(Object.keys(NAMES) as Service[]).map((k) => ({ value: k, label: NAMES[k] }))}
+        onChange={(next) => {
+          setKind(next);
+          setMessage('');
+        }}
+      />
+      {box(label, amountText, setAmount, true)}
       {box('Your fee', feeText, setFee)}
       <View style={[cards.card, styles.pad]}>
         <Text style={cards.sub}>{amount && fee !== null ? summary(kind, amount, fee) : 'Type the amount.'}</Text>
@@ -143,10 +137,5 @@ export function ServicesScreen({ store }: { store: Store }) {
 
 const styles = StyleSheet.create({
   content: { gap: space.s, paddingBottom: space.xl },
-  segments: { flexDirection: 'row', gap: space.xs, backgroundColor: colors.paper, borderRadius: radius.s, padding: space.xs },
-  segment: { flex: 1, minHeight: 40, alignItems: 'center', justifyContent: 'center', borderRadius: radius.s - 4 },
-  selected: { backgroundColor: colors.green },
-  segmentText: { fontSize: 14, fontWeight: 'bold', color: colors.muted },
-  selectedText: { color: colors.paper },
   pad: { padding: space.l },
 });

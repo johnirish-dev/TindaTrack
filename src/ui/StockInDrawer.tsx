@@ -8,6 +8,7 @@ import { formatStock } from '../logic/quantity';
 import { manilaDay } from '../logic/time';
 import { cards } from './cards';
 import { confirm } from './confirm';
+import { Label } from './Label';
 import { BigButton, Drawer } from './Sheet';
 import { Text, TextInput } from './Text';
 import { colors, radius } from './theme';
@@ -65,13 +66,13 @@ export function StockInDrawer({ store, productId, onSaved, onClose }: Props) {
   }
 
   async function undo() {
-    const ok = await confirm('Undo the last one?', `${formatStock(last!.qty, product!.baseUnit)} on ${manilaDay(last!.at)} will be taken back.`, 'Undo');
+    const ok = await confirm('Undo the last one?', `${formatStock(last!.qty, product!.baseUnit)} on ${manilaDay(last!.at)} will be taken back.`, 'Undo', true);
     if (ok) await store.undoBatch(last!.batchId, 'Wrong entry').then(onSaved, say);
   }
 
   const box = (name: string, value: string, set: (text: string) => void) => (
     <>
-      <Text style={cards.sub}>{name}</Text>
+      <Label text={name} required />
       <TextInput
         accessibilityLabel={name}
         style={cards.field}

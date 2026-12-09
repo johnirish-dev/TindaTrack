@@ -4,7 +4,7 @@ import { StyleSheet } from 'react-native';
 import { colors, digits, height, radius, space, text } from './theme';
 
 export const cards = StyleSheet.create({
-  card: { backgroundColor: colors.paper, borderRadius: radius.m, overflow: 'hidden' },
+  card: { backgroundColor: colors.paper, borderRadius: radius.m, borderWidth: 1, borderColor: colors.line, overflow: 'hidden' },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.m, minHeight: 64, paddingHorizontal: space.l, paddingVertical: space.m },
   /** Between rows of one block. */
   divide: { borderTopWidth: 1, borderColor: colors.line },

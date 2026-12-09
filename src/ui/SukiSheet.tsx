@@ -7,6 +7,7 @@ import { formatPeso, parsePeso } from '../logic/money';
 import { pesoText } from '../logic/productForm';
 import { manilaDay } from '../logic/time';
 import { cards } from './cards';
+import { Label } from './Label';
 import { confirm } from './confirm';
 import { UndoReason, UndoSale } from './RecentSales';
 import { BigButton, Sheet } from './Sheet';
@@ -72,6 +73,7 @@ export function SukiSheet({ store, person, onChanged, onClose, onErased }: Props
       'Mark as paid?',
       `Use this only if you will not collect ${formatPeso(person.owedCentavos)}. It is not counted as money received.`,
       'Mark as paid',
+      true,
     );
     if (ok) await store.markPaid(person.id).then(done, say);
   }
@@ -85,6 +87,7 @@ export function SukiSheet({ store, person, onChanged, onClose, onErased }: Props
       `Erase ${person.name}?`,
       'Their name and notes are removed. The amounts stay. The "Undo a restore" copies on this phone are deleted too. This cannot be undone.',
       'Erase',
+      true,
     );
     if (ok) await store.eraseSuki(person.id).then(onErased, say);
   }
@@ -200,9 +203,9 @@ function ActionSheet(props: { store: Store; person: Person; action: Action; onDo
 
   return (
     <Sheet title={`${TITLES[action]}: ${person.name}`} onClose={props.onClose}>
+      <Label text={action === 'rename' ? 'New name' : 'Amount'} required />
       <TextInput
         accessibilityLabel={action === 'rename' ? 'New name' : 'Amount'}
-        placeholder={action === 'rename' ? 'Name' : 'Amount'}
         style={cards.field}
         value={text}
         onChangeText={(next) => {

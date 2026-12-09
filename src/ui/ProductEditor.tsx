@@ -1,6 +1,6 @@
 /** The form for adding or changing a product. */
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, View, type KeyboardTypeOptions } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View, type KeyboardTypeOptions } from 'react-native';
 
 import type { Store } from '../db/store';
 import { formatPeso, parsePeso } from '../logic/money';
@@ -20,6 +20,8 @@ import {
 } from '../logic/productForm';
 import { BarcodeScanner } from './BarcodeScanner';
 import { confirm } from './confirm';
+import { Label } from './Label';
+import { Select } from './Select';
 import { sellingText } from './sellingText';
 import { Text, TextInput } from './Text';
 import { colors, height, radius } from './theme';
@@ -68,10 +70,11 @@ function Field(props: {
   value: string;
   onChange: (text: string) => void;
   keyboard?: KeyboardTypeOptions;
+  required?: boolean;
 }) {
   return (
     <View style={styles.field}>
-      <Text style={styles.label}>{props.label}</Text>
+      <Label style={styles.label} text={props.label} required={props.required} />
       <TextInput
         accessibilityLabel={props.label}
         style={styles.input}
@@ -165,16 +168,15 @@ export function ProductEditor({ store, productId, onDone }: Props) {
     }
   }
 
-  const remove = () =>
-    Alert.alert('Remove product?', `${form.name} will be removed from the list. Old sales are kept.`, [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Remove', style: 'destructive', onPress: () => store.removeProduct(productId!).then(onDone, say) },
-    ]);
+  const remove = async () => {
+    const ok = await confirm('Remove product?', `${form.name} will be removed from the list. Old sales are kept.`, 'Remove', true);
+    if (ok) await store.removeProduct(productId!).then(onDone, say);
+  };
 
   return (
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       {!!selling && <Text style={styles.note}>{selling}</Text>}
-      <Field label="Name" value={form.name} onChange={(name) => change({ name })} />
+      <Field label="Name" required value={form.name} onChange={(name) => change({ name })} />
       <Field label="Category" value={form.category} onChange={(category) => change({ category })} />
       <View style={styles.row}>
         {categories.map((category) => (
@@ -195,26 +197,26 @@ export function ProductEditor({ store, productId, onDone }: Props) {
         </View>
       )}
 
-      <Text style={styles.heading}>Where it comes from</Text>
-      <View style={styles.row}>
-        {([undefined, 'grown', 'made'] as const).map((source) => (
-          <Choice
-            key={source ?? 'bought'}
-            label={source === 'grown' ? 'I grow it' : source === 'made' ? 'I make it' : 'I buy it'}
-            chosen={form.source === source}
-            onPress={() => change({ source })}
-          />
-        ))}
-      </View>
+      <Select
+        label="Where it comes from"
+        value={form.source ?? 'bought'}
+        options={[
+          { value: 'bought', label: 'I buy it' },
+          { value: 'grown', label: 'I grow it' },
+          { value: 'made', label: 'I make it' },
+        ]}
+        onChange={(source) => change({ source: source === 'bought' ? undefined : source })}
+      />
 
       {!form.source && (
         <>
       <Text style={styles.heading}>
         {!productId ? 'Cost' : saved?.inventory.costKnown ? 'Price calculator only (not saved)' : 'Cost (not set yet)'}
       </Text>
-      <Field label="Total amount paid" value={form.paid} onChange={(paid) => change({ paid })} keyboard="decimal-pad" />
+      <Field label="Total amount paid" required={!productId} value={form.paid} onChange={(paid) => change({ paid })} keyboard="decimal-pad" />
       <Field
         label={loose ? 'For how many kilos' : 'For how many pieces'}
+        required={!productId}
         value={form.paidFor}
         onChange={(paidFor) => change({ paidFor })}
         keyboard="decimal-pad"
@@ -235,14 +237,15 @@ export function ProductEditor({ store, productId, onDone }: Props) {
         const below = cost && baseQty && price && isBelowCost(price, cost.paidCentavos, cost.forQty, baseQty);
         return (
           <View key={size.id ?? index} style={styles.card}>
-            <Field label="Size name" value={size.label} onChange={(label) => changeSize(index, { label })} />
+            <Field label="Size name" required value={size.label} onChange={(label) => changeSize(index, { label })} />
             <Field
               label={loose ? 'Amount (kilo)' : 'Pieces inside'}
+              required
               value={size.qty}
               onChange={(qty) => changeSize(index, { qty })}
               keyboard="decimal-pad"
             />
-            <Field label="Price" value={size.price} onChange={(price) => changeSize(index, { price })} keyboard="decimal-pad" />
+            <Field label="Price" required={loose ? size.qty.trim() === '1' : form.sizes.length === 1} value={size.price} onChange={(price) => changeSize(index, { price })} keyboard="decimal-pad" />
             {!loose && (
               <Choice
                 label="Show as a button on Benta"
