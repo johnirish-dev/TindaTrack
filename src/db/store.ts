@@ -31,6 +31,9 @@ import type { Db, Sql, Value } from './types';
 /** The setting that holds the unfinished sale. */
 export const CART = 'cart';
 
+/** The setting that holds this phone's shop key (checked, without dashes). Never shared between phones. */
+export const SHOP_KEY = 'shopKey';
+
 /** The setting that holds the unfinished restock list. */
 export const RESTOCK_DRAFT = 'restockDraft';
 
@@ -541,6 +544,10 @@ export async function openStore(db: Db, { newId, now }: Options) {
     /** Sharing records with the other phones of the shop. */
     shop: {
       id: () => storeId,
+
+      /** The key this phone uses to reach the shop, or nothing if it is not connected. */
+      key: () => setting(db, SHOP_KEY),
+      setKey: (plain: string) => write((tx) => putSetting(tx, SHOP_KEY, plain)),
 
       /** Another phone's shop key: only a phone with no records of its own can join. */
       joinShop(shopId: string): Promise<void> {
