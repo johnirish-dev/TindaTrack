@@ -75,7 +75,8 @@ export function sortByDebt<T extends Balance>(list: T[], by: 'biggest' | 'oldest
  */
 export function unpaidByCharge(entries: UtangEntry[]): Map<string, number> {
   const active = activeEntries(entries);
-  const charges = active.filter((entry) => entry.type === 'charge').sort((a, b) => a.at - b.at);
+  // Same moment: by id, so every phone settles the same way.
+  const charges = active.filter((entry) => entry.type === 'charge').sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
   const left = new Map(charges.map((charge) => [charge.id, charge.amountCentavos]));
   const cover = (list: UtangEntry[], amount: number) => {
     for (const charge of list) {

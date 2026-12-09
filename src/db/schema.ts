@@ -94,8 +94,51 @@ const VERSION_3 = [
 // Reports add up sale lines by sale; this keeps that fast with years of sales.
 const VERSION_4 = 'CREATE INDEX sale_lines_by_sale ON sale_lines (saleId);';
 
+/**
+ * The tables phones share. Settings stay on each phone (the unfinished sale, the
+ * seller name), and so does the shopping list, which is one phone's plan.
+ */
+export const SYNCED_TABLES = [
+  'products',
+  'product_units',
+  'product_barcodes',
+  'suki',
+  'sales',
+  'sale_lines',
+  'restocks',
+  'restock_lines',
+  'stock_movements',
+  'utang_entries',
+  'services',
+];
+
+// Sharing between phones. A trigger notes every row that is added or changed, so
+// no way of writing data can be missed. The notes are skipped while another
+// phone's records are being applied. Existing rows are noted once, so they go
+// out on the first sync.
+const VERSION_5 = [
+  // Two rows of one action (a payment and the extra kept as left money) share a pair id.
+  'ALTER TABLE utang_entries ADD COLUMN pairId TEXT DEFAULT NULL;',
+  // Two phones may give one barcode to different items while apart. Both rows stay;
+  // a scan finds the older one (see findByBarcode), the same on every phone.
+  'DROP INDEX barcode_once;',
+  'CREATE INDEX barcode_lookup ON product_barcodes (storeId, barcode);',
+  'CREATE TABLE sync_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);',
+  "INSERT INTO sync_state (key, value) VALUES ('applying', '0'), ('pushed', '0');",
+  'CREATE TABLE sync_outbox (n INTEGER PRIMARY KEY AUTOINCREMENT, tbl TEXT NOT NULL, rowId TEXT NOT NULL);',
+  ...SYNCED_TABLES.flatMap((name) => [
+    ...['INSERT', 'UPDATE'].map(
+      (when) =>
+        `CREATE TRIGGER ${name}_noted_${when.toLowerCase()} AFTER ${when} ON ${name}
+         WHEN (SELECT value FROM sync_state WHERE key = 'applying') = '0'
+         BEGIN INSERT INTO sync_outbox (tbl, rowId) VALUES ('${name}', NEW.id); END;`,
+    ),
+    `INSERT INTO sync_outbox (tbl, rowId) SELECT '${name}', id FROM ${name} ORDER BY seq;`,
+  ]),
+].join('\n');
+
 /** One entry per version. Never edit a released one: add the next. */
-export const MIGRATIONS = [VERSION_1, VERSION_2, VERSION_3, VERSION_4];
+export const MIGRATIONS = [VERSION_1, VERSION_2, VERSION_3, VERSION_4, VERSION_5];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
 

@@ -9,6 +9,7 @@ import { applyMovement, costOf, inventoryOf, type Inventory, type Movement } fro
 import { byHour, periodDays, periodSeries, type Amount, type Period } from '../logic/reports';
 import { costOf as shareOf, stillNeeded, suggestList } from '../logic/shopping';
 import { addDays, dayBounds, manilaDay } from '../logic/time';
+import { ERASED, ERASED_NAME } from '../logic/merge';
 import { reversalOf } from '../logic/undo';
 import {
   assertCanUndo,
@@ -24,6 +25,7 @@ import {
 } from '../logic/utang';
 import { BACKUP_FORMAT, type Backup } from './backup';
 import { migrate, SCHEMA_VERSION, TABLE_NAMES } from './schema';
+import { apply, collect, isEmpty, pushedUpTo, setState, upToDate, type Changes } from './sync';
 import type { Db, Sql, Value } from './types';
 
 /** The setting that holds the unfinished sale. */
@@ -38,8 +40,6 @@ const USED_NOTE = 'Used to pay debt';
 const FROM_LEFT_NOTE = 'From left money';
 /** A debt given up on: it clears the balance but no money came in. */
 export const WRITE_OFF_NOTE = 'Written off';
-const ERASED = 'Erased';
-const ERASED_NAME = 'Erased customer';
 /** Set while erased text may still sit in unused space in the database file. */
 const CLEANUP = 'cleanupPending';
 
@@ -538,6 +538,36 @@ export async function openStore(db: Db, { newId, now }: Options) {
 
     getSetting: (key: string) => setting(db, key),
 
+    /** Sharing records with the other phones of the shop. */
+    shop: {
+      id: () => storeId,
+
+      /** Another phone's shop key: only a phone with no records of its own can join. */
+      joinShop(shopId: string): Promise<void> {
+        return write(async (tx) => {
+          if (shopId === storeId) return;
+          if (!(await isEmpty(tx))) throw new Error('This phone already has its own shop records. Erase them or restore first.');
+          await tx.run(`UPDATE settings SET value = ? WHERE key = 'storeId'`, [shopId]);
+          storeId = shopId;
+        });
+      },
+
+      /** The next rows to send. Mark them sent with `sent` once they arrived. */
+      next: (limit?: number) => collect(db, { storeId, deviceId }, limit),
+      sent: (upTo: number) => db.transaction((tx) => setState(tx, 'pushed', upTo)),
+      pushedUpTo: () => pushedUpTo(db),
+      upToDate: () => upToDate(db),
+
+      /** Adds what another phone sent. Safe to repeat. */
+      receive(changes: Changes) {
+        return write(async (tx) => {
+          const result = await apply(tx, changes, storeId);
+          running.clear();
+          return result;
+        });
+      },
+    },
+
     setSetting(key: string, value: string): Promise<void> {
       return write((tx) => putSetting(tx, key, value));
     },
@@ -554,6 +584,7 @@ export async function openStore(db: Db, { newId, now }: Options) {
     /** Replaces everything with a checked backup (see parseBackup). */
     async restore(backup: Backup): Promise<void> {
       let again = false;
+      const ownDevice = deviceId;
       await write(async (tx) => {
         // Someone erased here stays erased, even if the backup is older.
         const erased = await tx.all<{ id: string }>('SELECT id FROM suki WHERE name = ?', [ERASED_NAME]);
@@ -570,6 +601,8 @@ export async function openStore(db: Db, { newId, now }: Options) {
             );
           }
         }
+        // The data comes back, but this stays this phone: two phones never share an id.
+        if (ownDevice) await tx.run(`UPDATE settings SET value = ? WHERE key = 'deviceId'`, [ownDevice]);
         for (const { id } of erased) {
           const [back] = await tx.all('SELECT 1 FROM suki WHERE id = ?', [id]);
           if (!back) continue;
@@ -700,7 +733,8 @@ export async function openStore(db: Db, { newId, now }: Options) {
 
     async findByBarcode(barcode: string) {
       const [row] = await db.all<{ productId: string; unitId: string }>(
-        'SELECT productId, unitId FROM product_barcodes WHERE storeId = ? AND barcode = ? AND deletedAt IS NULL',
+        `SELECT productId, unitId FROM product_barcodes WHERE storeId = ? AND barcode = ? AND deletedAt IS NULL
+         ORDER BY createdAt, id LIMIT 1`,
         [storeId, normalizeBarcode(barcode)],
       );
       return row;
@@ -1017,7 +1051,7 @@ export async function openStore(db: Db, { newId, now }: Options) {
 
     /** Every customer with both balances and how old the unpaid utang is. */
     async listBalances() {
-      const people = await db.all<{ id: string; name: string }>('SELECT id, name FROM suki WHERE deletedAt IS NULL');
+      const everyone = await db.all<{ id: string; name: string; deletedAt: number | null }>('SELECT id, name, deletedAt FROM suki');
       const rows = await db.all<{ sukiId: string }>('SELECT * FROM utang_entries WHERE deletedAt IS NULL ORDER BY at, seq');
       const bySuki = new Map<string, UtangEntry[]>();
       for (const row of rows) {
@@ -1025,10 +1059,17 @@ export async function openStore(db: Db, { newId, now }: Options) {
         list.push(clean<UtangEntry>(row));
         bySuki.set(row.sukiId, list);
       }
-      return people.map((person) => {
-        const entries = bySuki.get(person.id) ?? [];
-        return { ...person, owedCentavos: owedBy(entries), leftCentavos: heldFor(entries), oldestAt: oldestUnpaidAt(entries) };
-      });
+      return everyone
+        .map(({ id, name }, index) => {
+          const entries = bySuki.get(id) ?? [];
+          return { id, name, owedCentavos: owedBy(entries), leftCentavos: heldFor(entries), oldestAt: oldestUnpaidAt(entries), gone: everyone[index].deletedAt !== null };
+        })
+        // An erased customer is hidden, unless another phone added utang to them after the erase.
+        .filter((person) => !person.gone || person.owedCentavos !== 0 || person.leftCentavos !== 0)
+        .map(({ gone, ...person }) => {
+          void gone;
+          return person;
+        });
     },
 
     /**
@@ -1211,9 +1252,10 @@ export async function openStore(db: Db, { newId, now }: Options) {
         const split = splitPayment(await utangOf(tx, sukiId), amountCentavos);
         const at = now();
         const paid = split.paymentCentavos > 0;
-        if (paid) await addEntry(tx, sukiId, 'payment', split.paymentCentavos, { at, via });
+        const pairId = paid && split.depositCentavos > 0 ? newId() : undefined;
+        if (paid) await addEntry(tx, sukiId, 'payment', split.paymentCentavos, { at, via, pairId });
         if (split.depositCentavos > 0) {
-          await addEntry(tx, sukiId, 'deposit', split.depositCentavos, { at, via, note: paid ? EXTRA_NOTE : undefined });
+          await addEntry(tx, sukiId, 'deposit', split.depositCentavos, { at, via, pairId, note: paid ? EXTRA_NOTE : undefined });
         }
       });
     },
@@ -1249,27 +1291,34 @@ export async function openStore(db: Db, { newId, now }: Options) {
         assertCanWithdraw(entries, amountCentavos);
         if (splitPayment(entries, amountCentavos).depositCentavos > 0) throw new Error('More than the debt');
         const at = now();
-        await addEntry(tx, sukiId, 'withdrawal', amountCentavos, { at, note: USED_NOTE });
-        await addEntry(tx, sukiId, 'payment', amountCentavos, { at, note: FROM_LEFT_NOTE });
+        const pairId = newId();
+        await addEntry(tx, sukiId, 'withdrawal', amountCentavos, { at, pairId, note: USED_NOTE });
+        await addEntry(tx, sukiId, 'payment', amountCentavos, { at, pairId, note: FROM_LEFT_NOTE });
       });
     },
 
     /** For payments and left money. A sale's utang is undone with voidSale. */
     undoUtang(entryId: string, reason: string): Promise<void> {
       return write(async (tx) => {
-        const [row] = await tx.all<{ sukiId: string; saleId: string | null; at: number; seq: number; note: string | null }>(
-          'SELECT sukiId, saleId, at, seq, note FROM utang_entries WHERE id = ?',
+        const [row] = await tx.all<{ sukiId: string; saleId: string | null; at: number; seq: number; note: string | null; pairId: string | null }>(
+          'SELECT sukiId, saleId, at, seq, note, pairId FROM utang_entries WHERE id = ?',
           [entryId],
         );
         if (!row) throw new Error('That entry does not exist');
         if (row.saleId) throw new Error('Undo the sale itself');
-        // The two rows of one action were written one after the other.
-        const near = await tx.all<{ id: string; seq: number; note: string | null }>(
-          'SELECT id, seq, note FROM utang_entries WHERE sukiId = ? AND at = ? AND seq IN (?, ?) AND reversesId IS NULL',
-          [row.sukiId, row.at, row.seq - 1, row.seq + 1],
-        );
+        // The two rows of one action share a pair id. Older rows have none: they
+        // were written one after the other.
+        const twin = row.pairId
+          ? await tx.all<{ id: string }>('SELECT id FROM utang_entries WHERE pairId = ? AND id <> ? AND reversesId IS NULL', [row.pairId, entryId])
+          : [];
+        const near = row.pairId
+          ? []
+          : await tx.all<{ id: string; seq: number; note: string | null }>(
+              'SELECT id, seq, note FROM utang_entries WHERE sukiId = ? AND at = ? AND seq IN (?, ?) AND reversesId IS NULL',
+              [row.sukiId, row.at, row.seq - 1, row.seq + 1],
+            );
         const second = (note: string | null) => note === EXTRA_NOTE || note === FROM_LEFT_NOTE;
-        const partner = near.find((other) =>
+        const partner = twin[0] ?? near.find((other) =>
           other.seq > row.seq
             ? second(other.note) && (other.note === FROM_LEFT_NOTE) === (row.note === USED_NOTE)
             : second(row.note) && (row.note === FROM_LEFT_NOTE) === (other.note === USED_NOTE),

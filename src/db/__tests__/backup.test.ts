@@ -42,8 +42,17 @@ describe('backup and restore', () => {
     const other = await open('b');
     await other.addSuki('Mapapalitan');
     const text = await asText(store);
+    const ownDevice = await other.getSetting('deviceId');
     await other.restore(parseBackup(text));
-    expect(await asText(other)).toBe(text);
+    // The same data, but each phone keeps its own id.
+    const sameData = async (source: Store) => {
+      const backup = await source.exportData(false);
+      backup.tables.settings = backup.tables.settings.filter((row) => row.key !== 'deviceId');
+      return JSON.stringify(backup);
+    };
+    expect(await sameData(other)).toBe(await sameData(store));
+    expect(await other.getSetting('deviceId')).toBe(ownDevice);
+    expect(ownDevice).not.toBe(await store.getSetting('deviceId'));
     expect(await stockOf(other)).toBe(8);
     await sell(other, 1);
     expect(await stockOf(other)).toBe(7);
