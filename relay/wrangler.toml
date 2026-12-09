@@ -9,4 +9,4 @@ MAX_SHOPS = "5"
 binding = "DB"
 database_name = "tindatrack"
 # Filled in when the database is created (see README.md). Not a secret.
-database_id = "PASTE_DATABASE_ID_HERE"
+database_id = "a0fe2096-f661-4fb7-84d5-96538618ecde"
