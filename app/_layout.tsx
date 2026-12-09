@@ -10,6 +10,7 @@ import { StatusBar } from 'expo-status-bar';
 
 import { StoreProvider } from '../src/db/StoreProvider';
 import { ConfirmHost } from '../src/ui/confirm';
+import { IntroGate } from '../src/ui/IntroGate';
 import { colors, fonts } from '../src/ui/theme';
 
 export default function RootLayout() {
@@ -24,23 +25,25 @@ export default function RootLayout() {
 
   return (
     <StoreProvider>
-      <Stack
-        screenOptions={{
-          headerTitleStyle: { fontFamily: fonts.bold, color: colors.ink },
-          headerTintColor: colors.green,
-          headerStyle: { backgroundColor: colors.background },
-          headerShadowVisible: false,
-          contentStyle: { backgroundColor: colors.background },
-        }}
-      >
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="product" />
-        <Stack.Screen name="quick-add" options={{ title: 'Quick add' }} />
-        <Stack.Screen name="services" options={{ title: 'GCash and load' }} />
-        <Stack.Screen name="buy" options={{ title: 'Buy stock' }} />
-        <Stack.Screen name="demo" options={{ title: 'Demo data' }} />
-        <Stack.Screen name="scan-test" options={{ title: 'Scan test' }} />
-      </Stack>
+      <IntroGate>
+        <Stack
+          screenOptions={{
+            headerTitleStyle: { fontFamily: fonts.bold, color: colors.ink },
+            headerTintColor: colors.green,
+            headerStyle: { backgroundColor: colors.background },
+            headerShadowVisible: false,
+            contentStyle: { backgroundColor: colors.background },
+          }}
+        >
+          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+          <Stack.Screen name="product" />
+          <Stack.Screen name="quick-add" options={{ title: 'Quick add' }} />
+          <Stack.Screen name="services" options={{ title: 'GCash and load' }} />
+          <Stack.Screen name="buy" options={{ title: 'Buy stock' }} />
+          <Stack.Screen name="demo" options={{ title: 'Demo data' }} />
+          <Stack.Screen name="scan-test" options={{ title: 'Scan test' }} />
+        </Stack>
+      </IntroGate>
       <ConfirmHost />
       <StatusBar style="dark" />
     </StoreProvider>
