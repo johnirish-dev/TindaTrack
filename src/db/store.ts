@@ -25,6 +25,7 @@ import {
 } from '../logic/utang';
 import { BACKUP_FORMAT, type Backup } from './backup';
 import { migrate, SCHEMA_VERSION, TABLE_NAMES } from './schema';
+import { SYNC_PULLED } from './syncClient';
 import { apply, collect, isEmpty, pushedUpTo, setState, upToDate, type Changes } from './sync';
 import type { Db, Sql, Value } from './types';
 
@@ -548,6 +549,24 @@ export async function openStore(db: Db, { newId, now }: Options) {
       /** The key this phone uses to reach the shop, or nothing if it is not connected. */
       key: () => setting(db, SHOP_KEY),
       setKey: (plain: string) => write((tx) => putSetting(tx, SHOP_KEY, plain)),
+
+      /** True when this phone has no shop records, so it can join another phone's shop. */
+      isEmpty: () => db.transaction((tx) => isEmpty(tx)),
+
+      /** Connects to the shop of this key. Starts sharing from the beginning, which is safe to repeat. */
+      connect: (plain: string) =>
+        write(async (tx) => {
+          await putSetting(tx, SHOP_KEY, plain);
+          await putSetting(tx, SYNC_PULLED, '0');
+          await setState(tx, 'pushed', 0);
+        }),
+
+      /** Stops sharing. The records stay on this phone. */
+      disconnect: () =>
+        write(async (tx) => {
+          await putSetting(tx, SHOP_KEY, '');
+          await putSetting(tx, SYNC_PULLED, '0');
+        }),
 
       /** Another phone's shop key: only a phone with no records of its own can join. */
       joinShop(shopId: string): Promise<void> {

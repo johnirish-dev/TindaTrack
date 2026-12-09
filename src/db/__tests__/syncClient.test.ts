@@ -162,3 +162,20 @@ describe('phones sharing through the service', () => {
     expect(new SyncProblem('x', 'other').kind).toBe('other');
   });
 });
+
+describe('connecting and leaving', () => {
+  test('connect starts sharing from the beginning; disconnect stops it and keeps the records', async () => {
+    await a.addProduct(egg);
+    await syncNow(a, io());
+    expect(await a.shop.upToDate()).toBe(true);
+    const other = newKey();
+    await a.shop.connect(other);
+    expect(await a.shop.upToDate()).toBe(false); // everything goes to the new shop
+    expect(Number(await a.getSetting(SYNC_PULLED))).toBe(0);
+    await a.shop.disconnect();
+    await expect(syncNow(a, io())).rejects.toMatchObject({ kind: 'off' });
+    expect(await a.listProducts()).toHaveLength(1);
+    expect(await a.shop.isEmpty()).toBe(false);
+    expect(await (await phone()).shop.isEmpty()).toBe(true);
+  });
+});

@@ -5,6 +5,7 @@ import Animated, { useReducedMotion } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BigButton } from './Sheet';
+import { KeyEntry } from './KeyEntry';
 import { Label } from './Label';
 import { Press } from './Press';
 import { Text, TextInput } from './Text';
@@ -22,12 +23,14 @@ const LAST = SLIDES.length;
 const DOT = 8;
 const GAP = 16;
 
-export function Intro({ onDone }: { onDone: (name: string) => void | Promise<void> }) {
+export function Intro({ onDone }: { onDone: (name: string, shopKey?: string) => void | Promise<void> }) {
   const { width } = useWindowDimensions();
   const still = useReducedMotion();
   const pager = useRef<ComponentRef<typeof ScrollView>>(null);
   const [page, setPage] = useState(0);
   const [name, setName] = useState('');
+  const [shopKey, setShopKey] = useState<string>();
+  const [asking, setAsking] = useState(false);
   const saving = useRef(false);
 
   function go(next: number) {
@@ -44,7 +47,7 @@ export function Intro({ onDone }: { onDone: (name: string) => void | Promise<voi
     if (!name.trim() || saving.current) return;
     saving.current = true;
     try {
-      await onDone(name.trim());
+      await onDone(name.trim(), shopKey);
     } finally {
       saving.current = false;
     }
@@ -86,6 +89,9 @@ export function Intro({ onDone }: { onDone: (name: string) => void | Promise<voi
                 onSubmitEditing={start}
               />
             </View>
+            <Press accessibilityRole="button" style={styles.skipButton} onPress={() => setAsking(true)}>
+              <Text style={styles.skipText}>{shopKey ? 'Shop key added. Change it' : 'Have a shop key? Join the shop'}</Text>
+            </Press>
           </View>
         </ScrollView>
 
@@ -130,6 +136,15 @@ export function Intro({ onDone }: { onDone: (name: string) => void | Promise<voi
           </View>
         </View>
       </KeyboardAvoidingView>
+      {asking && (
+        <KeyEntry
+          onNo={() => setAsking(false)}
+          onKey={(plain) => {
+            setShopKey(plain);
+            setAsking(false);
+          }}
+        />
+      )}
     </SafeAreaView>
   );
 }

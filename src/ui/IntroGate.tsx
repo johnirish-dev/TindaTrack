@@ -2,7 +2,10 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 
+import { phoneRandom } from '../db/phoneRandom';
+import { RELAY_URL } from '../db/relayConfig';
 import { useStore } from '../db/StoreProvider';
+import { syncNow } from '../db/syncClient';
 import { Intro } from './Intro';
 import { SELLER } from './SellScreen';
 
@@ -10,7 +13,7 @@ import { SELLER } from './SellScreen';
 export const INTRO_DONE = 'introDone';
 
 export function IntroGate({ children }: { children: ReactNode }) {
-  const { store, isDemo, revision } = useStore();
+  const { store, isDemo, revision, dataChanged } = useStore();
   // Null while checking, so the app does not flash before the intro.
   const [needed, setNeeded] = useState<boolean | null>(null);
 
@@ -36,10 +39,17 @@ export function IntroGate({ children }: { children: ReactNode }) {
   if (needed) {
     return (
       <Intro
-        onDone={async (name) => {
+        onDone={async (name, shopKey) => {
           await store.setSetting(SELLER, name);
+          if (shopKey) await store.shop.connect(shopKey);
           await store.setSetting(INTRO_DONE, 'yes');
           setNeeded(false);
+          // Take the shop's records right away, if the service is set up and there is signal.
+          if (shopKey && RELAY_URL) {
+            syncNow(store, { url: RELAY_URL, fetch, random: phoneRandom })
+              .then(() => dataChanged())
+              .catch(() => {});
+          }
         }}
       />
     );
