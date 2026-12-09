@@ -72,10 +72,12 @@ test('changes the price of a saved product', async () => {
   await render(<ProductEditor store={store} productId={productId} onDone={done} />);
 
   expect(await screen.findByDisplayValue('Bigas')).toBeTruthy();
-  expect(screen.getByText('Cost: ₱50 per kilo')).toBeTruthy();
+  expect(screen.getByText('Cost now')).toBeTruthy();
+  expect(screen.getByText('₱50')).toBeTruthy();
+  // The known cost is shown, not asked for again.
+  expect(screen.queryByLabelText('Total amount paid')).toBeNull();
   // It already has stock history, so piece/kilo cannot be switched.
-  expect(screen.queryByText('Per piece')).toBeNull();
-  expect(screen.getByText('Price calculator only (not saved)')).toBeTruthy();
+  expect(screen.queryByLabelText(/^How it is sold/)).toBeNull();
   await type('Price', '56');
   await fireEvent.press(screen.getByText('Save'));
 
@@ -97,8 +99,10 @@ test('editing keeps every size and barcode, even after switching the way of sell
   const before = await store.getProduct(productId);
   await render(<ProductEditor store={store} productId={productId} onDone={done} />);
   await screen.findByDisplayValue('Noodles');
-  await fireEvent.press(screen.getByText('Loose (by kilo)'));
-  await fireEvent.press(screen.getByText('Per piece'));
+  await fireEvent.press(screen.getByLabelText('How it is sold: By piece'));
+  await fireEvent.press(screen.getByText('By weight (kilo and tingi)'));
+  await fireEvent.press(screen.getByLabelText('How it is sold: By weight (kilo and tingi)'));
+  await fireEvent.press(screen.getByText('By piece'));
   await fireEvent.press(screen.getByText('Save'));
 
   await waitFor(() => expect(done).toHaveBeenCalled());
@@ -106,6 +110,22 @@ test('editing keeps every size and barcode, even after switching the way of sell
   expect(after.units.map((u) => [u.id, u.priceCentavos, u.barcodes])).toEqual(
     before.units.map((u) => [u.id, u.priceCentavos, u.barcodes]),
   );
+});
+
+test('a new category can be typed, and is saved with the product', async () => {
+  await render(<ProductEditor store={store} onDone={done} />);
+  await type('Name', 'Ice candy');
+  await fireEvent.press(screen.getByLabelText('Category: Choose'));
+  await type('New category', 'Frozen');
+  await fireEvent.press(screen.getByText('Add'));
+  expect(screen.getByLabelText('Category: Frozen')).toBeTruthy();
+  await type('Total amount paid', '30');
+  await type('For how many pieces', '10');
+  await type('Price', '5');
+  await fireEvent.press(screen.getByText('Save'));
+
+  await waitFor(() => expect(done).toHaveBeenCalled());
+  expect(await store.listProducts()).toMatchObject([{ name: 'Ice candy', category: 'Frozen' }]);
 });
 
 test('a barcode typed into the money box does not crash the screen', async () => {

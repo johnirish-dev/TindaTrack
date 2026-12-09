@@ -20,11 +20,14 @@ import {
 } from '../logic/productForm';
 import { BarcodeScanner } from './BarcodeScanner';
 import { confirm } from './confirm';
+import { cards } from './cards';
 import { Label } from './Label';
 import { Select } from './Select';
 import { sellingText } from './sellingText';
 import { Text, TextInput } from './Text';
 import { colors, height, radius } from './theme';
+
+const USUAL_CATEGORIES = ['Drinks', 'Food', 'Home', 'Vegetables', 'Other'];
 
 const LOOSE_SIZES = [
   ['1/4 kilo', '0.25'],
@@ -177,24 +180,29 @@ export function ProductEditor({ store, productId, onDone }: Props) {
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       {!!selling && <Text style={styles.note}>{selling}</Text>}
       <Field label="Name" required value={form.name} onChange={(name) => change({ name })} />
-      <Field label="Category" value={form.category} onChange={(category) => change({ category })} />
-      <View style={styles.row}>
-        {categories.map((category) => (
-          <Choice key={category} label={category} chosen={form.category === category} onPress={() => change({ category })} />
-        ))}
-      </View>
+      <Select
+        label="Category"
+        value={form.category}
+        options={[...new Set([...categories, ...USUAL_CATEGORIES, form.category])]
+          .filter(Boolean)
+          .sort()
+          .map((name) => ({ value: name, label: name }))}
+        addNew="New category"
+        onChange={(category) => change({ category })}
+      />
 
-      {!saved?.hasHistory && (
-        <View style={styles.row}>
-          {(['piece', 'gram'] as BaseUnit[]).map((unit) => (
-            <Choice
-              key={unit}
-              label={unit === 'piece' ? 'Per piece' : 'Loose (by kilo)'}
-              chosen={form.baseUnit === unit}
-              onPress={() => switchTo(unit)}
-            />
-          ))}
-        </View>
+      {saved?.hasHistory ? (
+        <Text style={styles.note}>Sold {loose ? 'by weight (kilo and tingi)' : 'by piece'}.</Text>
+      ) : (
+        <Select
+          label="How it is sold"
+          value={form.baseUnit}
+          options={[
+            { value: 'piece', label: 'By piece' },
+            { value: 'gram', label: 'By weight (kilo and tingi)' },
+          ]}
+          onChange={switchTo}
+        />
       )}
 
       <Select
@@ -208,24 +216,29 @@ export function ProductEditor({ store, productId, onDone }: Props) {
         onChange={(source) => change({ source: source === 'bought' ? undefined : source })}
       />
 
-      {!form.source && (
-        <>
-      <Text style={styles.heading}>
-        {!productId ? 'Cost' : saved?.inventory.costKnown ? 'Price calculator only (not saved)' : 'Cost (not set yet)'}
-      </Text>
-      <Field label="Total amount paid" required={!productId} value={form.paid} onChange={(paid) => change({ paid })} keyboard="decimal-pad" />
-      <Field
-        label={loose ? 'For how many kilos' : 'For how many pieces'}
-        required={!productId}
-        value={form.paidFor}
-        onChange={(paidFor) => change({ paidFor })}
-        keyboard="decimal-pad"
-      />
-      {costPerUnit !== null && (
-        <Text style={styles.note}>
-          Cost: {formatPeso(costPerUnit)} per {loose ? 'kilo' : 'piece'}
-        </Text>
+      {!form.source && history && costPerUnit !== null && (
+        <View style={[cards.card, cards.hero]}>
+          <Text style={cards.sub}>Cost now</Text>
+          <Text style={cards.money}>{formatPeso(costPerUnit)}</Text>
+          <Text style={cards.sub}>a {loose ? 'kilo' : 'piece'} · changes when you buy stock</Text>
+        </View>
       )}
+      {!form.source && !history && (
+        <>
+          <Text style={styles.heading}>{productId ? 'Cost (not set yet)' : 'Cost'}</Text>
+          <Field label="Total amount paid" required={!productId} value={form.paid} onChange={(paid) => change({ paid })} keyboard="decimal-pad" />
+          <Field
+            label={loose ? 'For how many kilos' : 'For how many pieces'}
+            required={!productId}
+            value={form.paidFor}
+            onChange={(paidFor) => change({ paidFor })}
+            keyboard="decimal-pad"
+          />
+          {costPerUnit !== null && (
+            <Text style={styles.note}>
+              Cost: {formatPeso(costPerUnit)} per {loose ? 'kilo' : 'piece'}
+            </Text>
+          )}
         </>
       )}
 

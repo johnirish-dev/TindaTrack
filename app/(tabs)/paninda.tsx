@@ -13,6 +13,7 @@ import { Header, HeaderAction } from '../../src/ui/Header';
 import { Press } from '../../src/ui/Press';
 import { ScanToProduct } from '../../src/ui/ScanToProduct';
 import { Screen } from '../../src/ui/Screen';
+import { Select } from '../../src/ui/Select';
 import { StockInDrawer } from '../../src/ui/StockInDrawer';
 import { Text, TextInput } from '../../src/ui/Text';
 import { colors, height, radius, space, text } from '../../src/ui/theme';
@@ -24,6 +25,7 @@ export default function Paninda() {
   const router = useRouter();
   const [products, setProducts] = useState<Product[]>();
   const [search, setSearch] = useState('');
+  const [category, setCategory] = useState('');
   const [error, setError] = useState('');
   const [counting, setCounting] = useState<Product | null>(null);
   const [counts, setCounts] = useState(0);
@@ -43,7 +45,12 @@ export default function Paninda() {
   );
 
   const wanted = search.trim().toLowerCase();
-  const shown = (products ?? []).filter((p) => `${p.name} ${p.category}`.toLowerCase().includes(wanted));
+  const categories = [...new Set((products ?? []).map((p) => p.category).filter(Boolean))].sort();
+  // A category whose last product was changed or removed shows everything again.
+  const only = categories.includes(category) ? category : '';
+  const shown = (products ?? []).filter(
+    (p) => (!only || p.category === only) && `${p.name} ${p.category}`.toLowerCase().includes(wanted),
+  );
 
   return (
     <Screen>
@@ -57,6 +64,13 @@ export default function Paninda() {
           onChangeText={setSearch}
           placeholder="Search"
           autoCorrect={false}
+        />
+        <Select
+          compact
+          label="Category"
+          value={only}
+          options={[{ value: '', label: 'All' }, ...categories.map((name) => ({ value: name, label: name }))]}
+          onChange={setCategory}
         />
         <ScanToProduct
           store={store}

@@ -244,7 +244,8 @@ export function SellScreen({ store, focusKey, onServices }: { store: Store; focu
   const wanted = search.trim().toLowerCase();
   const products = [...new Map(units.map((unit) => [unit.productId, unit])).values()];
   const categories = [...new Set(products.map((p) => p.category).filter(Boolean))].sort();
-  const inCategory = (p: SellUnit) => !category || p.category === category;
+  const only = categories.includes(category) ? category : '';
+  const inCategory = (p: SellUnit) => !only || p.category === only;
   const results = wanted ? products.filter((p) => inCategory(p) && p.name.toLowerCase().includes(wanted)).slice(0, 8) : [];
   // Loose goods always have a button; other items only when switched on.
   const buttons = [
@@ -365,7 +366,7 @@ export function SellScreen({ store, focusKey, onServices }: { store: Store; focu
         <Select
           compact
           label="Category"
-          value={category}
+          value={only}
           options={[{ value: '', label: 'All' }, ...categories.map((name) => ({ value: name, label: name }))]}
           onChange={setCategory}
         />
