@@ -6,7 +6,7 @@ import { normalizeBarcode } from '../logic/barcode';
 import { forecast, openDays } from '../logic/forecast';
 import { assertWhole } from '../logic/money';
 import { applyMovement, costOf, inventoryOf, type Inventory, type Movement } from '../logic/stock';
-import { series, type Amount } from '../logic/reports';
+import { byHour, periodDays, periodSeries, type Amount, type Period } from '../logic/reports';
 import { costOf as shareOf, stillNeeded, suggestList } from '../logic/shopping';
 import { addDays, dayBounds, manilaDay } from '../logic/time';
 import { reversalOf } from '../logic/undo';
@@ -435,18 +435,33 @@ export async function openStore(db: Db, { newId, now }: Options) {
     },
 
     /** The same figures for the last `days` days, with the points of the graph. */
-    async rangeReport(days: number) {
+    rangeReport(days: number) {
+      return this.periodReport({ kind: 'last', days });
+    },
+
+    /** The figures and graph points for the last days, one day, a month or a year. */
+    async periodReport(period: Period) {
       const today = manilaDay(now());
-      const between: [number, number] = [dayBounds(addDays(today, 1 - days))[0], dayBounds(today)[1]];
+      const { first, last } = periodDays(period, today);
+      const between: [number, number] = [dayBounds(first)[0], dayBounds(last)[1]];
       const sold = 's.at >= ? AND s.at < ? AND s.voidedAt IS NULL AND s.deletedAt IS NULL';
-      const sales = await db.all<Amount>(`SELECT s.at, s.totalCentavos AS centavos FROM sales s WHERE ${sold}`, between);
-      const profits = await db.all<Amount>(
-        `SELECT s.at, l.totalCentavos - l.costCentavos AS centavos FROM sale_lines l
-         JOIN sales s ON s.id = l.saleId JOIN products p ON p.id = l.productId
-         WHERE (l.costCentavos > 0 OR p.source = 'grown') AND ${sold}`,
+      // A day is drawn by the hour; longer stretches are added up by day in the database.
+      const day = "strftime('%Y-%m-%d', s.at / 1000 + 28800, 'unixepoch')";
+      const hours = byHour(period);
+      const sales = await db.all<Amount>(
+        hours
+          ? `SELECT s.at, s.totalCentavos AS centavos FROM sales s WHERE ${sold}`
+          : `SELECT MIN(s.at) AS at, SUM(s.totalCentavos) AS centavos FROM sales s WHERE ${sold} GROUP BY ${day}`,
         between,
       );
-      return { ...(await totals(between)), points: series(sales, profits, today, days) };
+      const profits = await db.all<Amount>(
+        `SELECT ${hours ? 's.at' : 'MIN(s.at)'} AS at,
+           ${hours ? '' : 'SUM('}l.totalCentavos - l.costCentavos${hours ? '' : ')'} AS centavos FROM sale_lines l
+         JOIN sales s ON s.id = l.saleId JOIN products p ON p.id = l.productId
+         WHERE (l.costCentavos > 0 OR p.source = 'grown') AND ${sold}${hours ? '' : ` GROUP BY ${day}`}`,
+        between,
+      );
+      return { ...(await totals(between)), points: periodSeries(sales, profits, period, today) };
     },
 
     listShopping() {

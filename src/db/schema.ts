@@ -91,8 +91,11 @@ const VERSION_3 = [
   'ALTER TABLE utang_entries ADD COLUMN forDay TEXT DEFAULT NULL;',
 ].join('\n');
 
+// Reports add up sale lines by sale; this keeps that fast with years of sales.
+const VERSION_4 = 'CREATE INDEX sale_lines_by_sale ON sale_lines (saleId);';
+
 /** One entry per version. Never edit a released one: add the next. */
-export const MIGRATIONS = [VERSION_1, VERSION_2, VERSION_3];
+export const MIGRATIONS = [VERSION_1, VERSION_2, VERSION_3, VERSION_4];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
 

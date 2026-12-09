@@ -3,6 +3,7 @@
  */
 import { beforeEach, describe, expect, test } from '@jest/globals';
 
+import { manilaDay } from '../../logic/time';
 import { ONE_OFF, openStore, type Store } from '../store';
 import { memoryDb } from '../testing/nodeDb';
 
@@ -142,5 +143,22 @@ describe('shopping list', () => {
     expect(week).toMatchObject({ salesCentavos: 4500, profitCentavos: 1500 });
     expect(week.points.slice(-2).map((p) => p.sales)).toEqual([3000, 1500]);
     expect((await store.rangeReport(1)).salesCentavos).toBe(1500);
+  });
+});
+
+describe('reports for other periods', () => {
+  test('a month, a year and one day add up the same sales', async () => {
+    const productId = await add('Soap', { cost: { paidCentavos: 1000, forQty: 1 } });
+    await sell(productId, 2, { at: NOON - 40 * DAY });
+    await sell(productId, 1);
+    const month = manilaDay(NOON).slice(0, 7).split('-').map(Number);
+    const here = await store.periodReport({ kind: 'month', year: month[0], month: month[1] });
+    expect(here.points.at(-1)!.sales).toBe(1500);
+    const whole = await store.periodReport({ kind: 'year', year: month[0] });
+    expect(whole.points.reduce((sum, p) => sum + p.sales, 0)).toBe(whole.salesCentavos);
+    const one = await store.periodReport({ kind: 'day', day: manilaDay(NOON - 40 * DAY) });
+    expect(one).toMatchObject({ salesCentavos: 3000, profitCentavos: 1000 });
+    expect(one.points.reduce((sum, p) => sum + p.sales, 0)).toBe(3000);
+    expect((await store.periodReport({ kind: 'last', days: 7 })).points.at(-1)!.profit).toBe(500);
   });
 });

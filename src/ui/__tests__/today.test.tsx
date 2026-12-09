@@ -55,3 +55,25 @@ test('a new product is not saved without its cost', async () => {
   await waitFor(() => expect(done).toHaveBeenCalled());
   expect((await store.listProducts())[0]).toMatchObject({ hasCost: 1, stock: 0 });
 });
+
+test('the graph can be stepped, and a past month or a whole year can be chosen', async () => {
+  const live = await openStore(memoryDb(), { newId: () => `id${(id += 1)}`, now: () => Date.now() });
+  const before = new Date().getUTCFullYear() - 1;
+  await render(<ReportsScreen store={live} />);
+  expect(await screen.findByText('Last 7 days')).toBeTruthy();
+  // The last point is marked first; the arrows move the mark.
+  expect(screen.getByText('Sales ₱0 · Profit ₱0')).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText('Later'));
+  await fireEvent.press(screen.getByLabelText('Earlier'));
+
+  await fireEvent.press(screen.getByLabelText('Past months and years'));
+  await fireEvent.press(await screen.findByLabelText('Earlier year'));
+  await fireEvent.press(screen.getByText('Mar'));
+  expect((await screen.findAllByText(`March ${before}`)).length).toBe(2);
+  await fireEvent.press(screen.getByLabelText(`Past months and years: March ${before}`));
+  await fireEvent.press(await screen.findByText(`Whole year ${before}`));
+  expect((await screen.findAllByText(`Year ${before}`)).length).toBe(2);
+  await fireEvent.press(screen.getByText('30 days'));
+  expect(await screen.findByText('Last 30 days')).toBeTruthy();
+  expect(screen.queryByText('Utang')).toBeNull();
+});
