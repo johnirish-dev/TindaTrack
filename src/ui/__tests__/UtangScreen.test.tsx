@@ -38,7 +38,7 @@ const person = async () => (await store.listBalances())[0];
 test('says what happens to the extra before saving a payment', async () => {
   await render(<UtangScreen store={store} />);
   await fireEvent.press(await screen.findByText('Demo Suki'));
-  await fireEvent.press(await screen.findByText('Pay'));
+  await fireEvent.press(await screen.findByText('Pay any amount'));
   await fireEvent.changeText(screen.getByLabelText('Amount'), '20');
   expect(screen.getByText('₱2 will be kept as left money')).toBeTruthy();
   await fireEvent.press(screen.getByText('Save'));
@@ -84,4 +84,28 @@ test("a debt is settled before a customer can be erased", async () => {
   expect(await screen.findByText(/^Erased\. Delete old backup files/)).toBeTruthy();
   expect(forget).toHaveBeenCalled();
   expect(await store.listBalances()).toEqual([]);
+});
+
+test('pays the utang of one date from the history, by GCash', async () => {
+  await render(<UtangScreen store={store} />);
+  await fireEvent.press(await screen.findByText('Demo Suki'));
+  expect(await screen.findByText('Not paid')).toBeTruthy();
+  await fireEvent.press(await screen.findByText('Pay ₱18'));
+  await fireEvent.press(screen.getByText('GCash'));
+  await fireEvent.press(screen.getByText('Pay'));
+
+  expect(await screen.findByLabelText('Owes ₱0')).toBeTruthy();
+  expect(screen.getByText('Paid')).toBeTruthy();
+  expect(screen.getByText('Paid by GCash ₱18')).toBeTruthy();
+});
+
+test('the history can be shown for one date only', async () => {
+  await render(<UtangScreen store={store} />);
+  await fireEvent.press(await screen.findByText('Demo Suki'));
+  await fireEvent.press(await screen.findByLabelText('Show history for: All time'));
+  await fireEvent.press(screen.getByText('Last week'));
+  expect(await screen.findByText('Nothing on these dates')).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText('Show history for: Last week'));
+  await fireEvent.press(screen.getByText('All time'));
+  expect(await screen.findByText('Not paid')).toBeTruthy();
 });

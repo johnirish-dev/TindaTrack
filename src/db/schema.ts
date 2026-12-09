@@ -86,8 +86,13 @@ const VERSION_2 = [
   'CREATE INDEX services_by_time ON services (at);',
 ].join('\n');
 
+const VERSION_3 = [
+  // A payment made for one day's utang is for that day, such as "2026-12-07".
+  'ALTER TABLE utang_entries ADD COLUMN forDay TEXT DEFAULT NULL;',
+].join('\n');
+
 /** One entry per version. Never edit a released one: add the next. */
-export const MIGRATIONS = [VERSION_1, VERSION_2];
+export const MIGRATIONS = [VERSION_1, VERSION_2, VERSION_3];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
 

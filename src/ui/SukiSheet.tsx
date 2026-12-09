@@ -3,13 +3,17 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { WRITE_OFF_NOTE, type Store } from '../db/store';
+import { DATE_FILTERS, inDateFilter, type DateFilter } from '../logic/dateFilter';
 import { formatPeso, parsePeso } from '../logic/money';
 import { pesoText } from '../logic/productForm';
 import { manilaDay } from '../logic/time';
 import { cards } from './cards';
+import { DayPicker } from './DayPicker';
 import { Label } from './Label';
 import { confirm } from './confirm';
+import { Popup } from './Popup';
 import { UndoReason, UndoSale } from './RecentSales';
+import { Select } from './Select';
 import { BigButton, Sheet } from './Sheet';
 import { Text, TextInput } from './Text';
 import { space } from './theme';
@@ -37,6 +41,12 @@ export function SukiSheet({ store, person, onChanged, onClose, onErased }: Props
   const [action, setAction] = useState<Action | null>(null);
   const [undoing, setUndoing] = useState<Entry | null>(null);
   const [message, setMessage] = useState('');
+  const [filter, setFilter] = useState<DateFilter>('all');
+  const [picked, setPicked] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
+  /** The day whose utang is being paid, and how. */
+  const [payingDay, setPayingDay] = useState<string | null>(null);
+  const [byGcash, setByGcash] = useState(false);
   const say = (error: unknown) => setMessage(error instanceof Error ? error.message : String(error));
 
   const read = () => store.sukiHistory(person.id).then(setHistory);
@@ -92,8 +102,40 @@ export function SukiSheet({ store, person, onChanged, onClose, onErased }: Props
     if (ok) await store.eraseSuki(person.id).then(onErased, say);
   }
 
+  async function payDay() {
+    if (!payingDay) return;
+    await store.payUtangDay(person.id, payingDay, byGcash ? 'gcash' : undefined).then(
+      () => {
+        setPayingDay(null);
+        setByGcash(false);
+        return done();
+      },
+      (error) => {
+        setPayingDay(null);
+        say(error);
+      },
+    );
+  }
+
   const owed = person.owedCentavos;
   const left = person.leftCentavos;
+  const keep = inDateFilter(filter, manilaDay(Date.now()), picked);
+  const shown = (history ?? []).filter((entry) => keep(manilaDay(entry.at)));
+  /** What is unpaid from each day's utang, and the one row that gets that day's Pay button. */
+  const unpaidOn = new Map<string, number>();
+  const payRow = new Map<string, string>();
+  for (const entry of history ?? []) {
+    if (entry.type !== 'charge' || entry.undoneReason !== null || !entry.unpaidCentavos) continue;
+    const day = manilaDay(entry.at);
+    unpaidOn.set(day, (unpaidOn.get(day) ?? 0) + entry.unpaidCentavos);
+  }
+  for (const entry of shown) {
+    const day = manilaDay(entry.at);
+    if (unpaidOn.has(day) && !payRow.has(day) && entry.type === 'charge' && entry.undoneReason === null && entry.unpaidCentavos) {
+      payRow.set(day, entry.id);
+    }
+  }
+  const filterLabel = filter === 'day' && picked ? picked : filter;
   return (
     <Sheet title={person.name} onClose={onClose}>
       <View style={[cards.card, cards.hero]}>
@@ -104,7 +146,7 @@ export function SukiSheet({ store, person, onChanged, onClose, onErased }: Props
         <Text style={cards.sub}>Left money {formatPeso(left)}</Text>
       </View>
       <View style={styles.grid}>
-        {half(<BigButton label="Pay" onPress={() => setAction('pay')} />)}
+        {half(<BigButton label="Pay any amount" onPress={() => setAction('pay')} />)}
         {half(<BigButton label="Lend cash" onPress={() => setAction('lend')} />)}
       </View>
       {owed > 0 && left > 0 && <BigButton plain label="Use left money to pay" onPress={() => setAction('use')} />}
@@ -117,24 +159,79 @@ export function SukiSheet({ store, person, onChanged, onClose, onErased }: Props
       <BigButton plain label="Back" onPress={onClose} />
 
       <Text style={cards.heading}>History</Text>
-      {history?.length === 0 && <Text style={cards.sub}>Nothing yet</Text>}
       {!!history?.length && (
+        <Select
+          label="Show history for"
+          value={filterLabel}
+          options={DATE_FILTERS.map((option) => ({ value: option.value as string, label: option.label }))}
+          onChange={(next) => {
+            setFilter(next as DateFilter);
+            if (next === 'day') setPicking(true);
+          }}
+        />
+      )}
+      {history?.length === 0 && <Text style={cards.sub}>Nothing yet</Text>}
+      {!!history?.length && shown.length === 0 && <Text style={cards.sub}>Nothing on these dates</Text>}
+      {shown.length > 0 && (
         <View style={cards.card}>
-          {history.map((entry, index) => (
-            <View key={entry.id} style={[cards.row, index > 0 && cards.divide]}>
-              <View style={cards.grow}>
-                <Text style={cards.name}>
-                  {title(entry)} {formatPeso(entry.amountCentavos)}
-                </Text>
-                <Text style={cards.sub}>{manilaDay(entry.at)}</Text>
-                {!!entry.items && <Text style={cards.sub}>{entry.items}</Text>}
-                {!!entry.note && entry.note !== WRITE_OFF_NOTE && <Text style={cards.sub}>{entry.note}</Text>}
-                {entry.undoneReason !== null && <Text style={cards.tag}>Undone: {entry.undoneReason}</Text>}
+          {shown.map((entry, index) => {
+            const day = manilaDay(entry.at);
+            return (
+              <View key={entry.id} style={[cards.row, index > 0 && cards.divide]}>
+                <View style={cards.grow}>
+                  <Text style={cards.name}>
+                    {title(entry)} {formatPeso(entry.amountCentavos)}
+                  </Text>
+                  <Text style={cards.sub}>{day}</Text>
+                  {!!entry.items && <Text style={cards.sub}>{entry.items}</Text>}
+                  {!!entry.note && entry.note !== WRITE_OFF_NOTE && <Text style={cards.sub}>{entry.note}</Text>}
+                  {!!entry.forDay && <Text style={cards.sub}>For the utang of {entry.forDay}</Text>}
+                  {entry.type === 'charge' && entry.undoneReason === null && entry.unpaidCentavos !== null && (
+                    <Text style={cards.sub}>
+                      {entry.unpaidCentavos === 0
+                        ? 'Paid'
+                        : entry.unpaidCentavos === entry.amountCentavos
+                          ? 'Not paid'
+                          : `${formatPeso(entry.unpaidCentavos)} not paid`}
+                    </Text>
+                  )}
+                  {entry.undoneReason !== null && <Text style={cards.tag}>Undone: {entry.undoneReason}</Text>}
+                </View>
+                <View style={styles.side}>
+                  {payRow.get(day) === entry.id && (
+                    <BigButton label={`Pay ${formatPeso(unpaidOn.get(day) ?? 0)}`} onPress={() => setPayingDay(day)} />
+                  )}
+                  {entry.undoneReason === null && <BigButton plain label="Undo" onPress={() => setUndoing(entry)} />}
+                </View>
               </View>
-              {entry.undoneReason === null && <BigButton plain label="Undo" onPress={() => setUndoing(entry)} />}
-            </View>
-          ))}
+            );
+          })}
         </View>
+      )}
+      {picking && (
+        <DayPicker
+          today={manilaDay(Date.now())}
+          picked={picked}
+          onPick={(day) => {
+            setPicked(day);
+            setPicking(false);
+          }}
+          onClose={() => {
+            setPicking(false);
+            if (!picked) setFilter('all');
+          }}
+        />
+      )}
+      {payingDay !== null && (
+        <Popup title={`Pay the utang of ${payingDay}`} yes="Pay" onYes={payDay} onNo={() => setPayingDay(null)}>
+          <Text accessibilityLabel={`Total ${formatPeso(unpaidOn.get(payingDay) ?? 0)}`} style={styles.total}>
+            {formatPeso(unpaidOn.get(payingDay) ?? 0)}
+          </Text>
+          <View style={styles.grid}>
+            {half(<BigButton plain={byGcash} label="Cash" onPress={() => setByGcash(false)} />)}
+            {half(<BigButton plain={!byGcash} label="GCash" onPress={() => setByGcash(true)} />)}
+          </View>
+        </Popup>
       )}
       {!!message && <Text style={cards.warning}>{message}</Text>}
       <View style={styles.grid}>
@@ -242,4 +339,6 @@ function ActionSheet(props: { store: Store; person: Person; action: Action; onDo
 const styles = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.s },
   half: { width: '48.7%', flexGrow: 1 },
+  side: { gap: space.xs, alignItems: 'stretch' },
+  total: { fontSize: 30, fontWeight: '800', textAlign: 'center' },
 });

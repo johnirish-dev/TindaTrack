@@ -1,4 +1,5 @@
 import { assertWhole } from './money';
+import { manilaDay } from './time';
 import { activeEntries, type Undoable } from './undo';
 
 /**
@@ -13,7 +14,8 @@ import { activeEntries, type Undoable } from './undo';
  */
 export type UtangType = 'charge' | 'payment' | 'deposit' | 'withdrawal';
 
-export type UtangEntry = Undoable & { type: UtangType; amountCentavos: number; note?: string };
+/** `forDay` ("2026-12-07") on a payment means it was made for the utang of that day. */
+export type UtangEntry = Undoable & { type: UtangType; amountCentavos: number; note?: string; forDay?: string };
 
 function assertAmount(amountCentavos: number): void {
   assertWhole(amountCentavos, 'amountCentavos');
@@ -66,15 +68,47 @@ export function sortByDebt<T extends Balance>(list: T[], by: 'biggest' | 'oldest
   });
 }
 
-/** When the oldest still-unpaid utang was made. Payments cover oldest first. */
-export function oldestUnpaidAt(entries: UtangEntry[]): number | null {
-  let paid = total(entries, 'payment');
-  const charges = activeEntries(entries)
-    .filter((entry) => entry.type === 'charge')
-    .sort((a, b) => a.at - b.at);
-  for (const charge of charges) {
-    if (paid < charge.amountCentavos) return charge.at;
-    paid -= charge.amountCentavos;
+/**
+ * How much of each charge is still unpaid. A payment made for one day covers
+ * that day's charges first, oldest first. Every other payment, and whatever a
+ * day payment cannot use, covers the oldest charges first.
+ */
+export function unpaidByCharge(entries: UtangEntry[]): Map<string, number> {
+  const active = activeEntries(entries);
+  const charges = active.filter((entry) => entry.type === 'charge').sort((a, b) => a.at - b.at);
+  const left = new Map(charges.map((charge) => [charge.id, charge.amountCentavos]));
+  const cover = (list: UtangEntry[], amount: number) => {
+    for (const charge of list) {
+      const open = left.get(charge.id) ?? 0;
+      const take = Math.min(open, amount);
+      left.set(charge.id, open - take);
+      amount -= take;
+    }
+    return amount;
+  };
+  let loose = 0;
+  for (const payment of active.filter((entry) => entry.type === 'payment')) {
+    loose += payment.forDay
+      ? cover(charges.filter((charge) => manilaDay(charge.at) === payment.forDay), payment.amountCentavos)
+      : payment.amountCentavos;
   }
-  return null;
+  cover(charges, loose);
+  return left;
+}
+
+/** What is still unpaid from one day's utang. */
+export function unpaidOnDay(entries: UtangEntry[], day: string): number {
+  const left = unpaidByCharge(entries);
+  return activeEntries(entries)
+    .filter((entry) => entry.type === 'charge' && manilaDay(entry.at) === day)
+    .reduce((sum, entry) => sum + (left.get(entry.id) ?? 0), 0);
+}
+
+/** When the oldest still-unpaid utang was made. */
+export function oldestUnpaidAt(entries: UtangEntry[]): number | null {
+  const left = unpaidByCharge(entries);
+  const open = activeEntries(entries)
+    .filter((entry) => entry.type === 'charge' && (left.get(entry.id) ?? 0) > 0)
+    .sort((a, b) => a.at - b.at);
+  return open[0]?.at ?? null;
 }

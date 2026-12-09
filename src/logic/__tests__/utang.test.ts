@@ -1,7 +1,7 @@
 import { describe, expect, test } from '@jest/globals';
 
 import { reversalOf } from '../undo';
-import { assertCanUndo, assertCanWithdraw, heldFor, oldestUnpaidAt, owedBy, splitPayment, type UtangEntry, type UtangType } from '../utang';
+import { assertCanUndo, assertCanWithdraw, heldFor, oldestUnpaidAt, owedBy, splitPayment, unpaidByCharge, unpaidOnDay, type UtangEntry, type UtangType } from '../utang';
 
 let next = 0;
 function entry(type: UtangType, amountCentavos: number): UtangEntry {
@@ -61,5 +61,52 @@ describe('utang', () => {
     const history = [entry('charge', 5000), entry('payment', 5000)];
     const undo = reversalOf(history, history[1].id, 'u2', 99, 'mali');
     expect(oldestUnpaidAt([...history, undo])).toBe(history[0].at);
+  });
+});
+
+describe('paying the utang of one day', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const base = Date.UTC(2026, 11, 7, 2);
+  let n = 0;
+  const on = (day: number, type: UtangType, amountCentavos: number, forDay?: string): UtangEntry => {
+    n += 1;
+    return { id: `d${n}`, at: base + day * DAY + n, type, amountCentavos, forDay };
+  };
+
+  test('a payment for a day covers that day, not the oldest', () => {
+    const old = on(0, 'charge', 5000);
+    const newer = on(2, 'charge', 3000);
+    const entries = [old, newer, on(3, 'payment', 3000, '2026-12-09')];
+    expect(unpaidByCharge(entries).get(newer.id)).toBe(0);
+    expect(unpaidByCharge(entries).get(old.id)).toBe(5000);
+    expect(oldestUnpaidAt(entries)).toBe(old.at);
+    expect(unpaidOnDay(entries, '2026-12-09')).toBe(0);
+    expect(unpaidOnDay(entries, '2026-12-07')).toBe(5000);
+  });
+
+  test('a payment with no day covers the oldest first', () => {
+    const old = on(0, 'charge', 5000);
+    const newer = on(2, 'charge', 3000);
+    const left = unpaidByCharge([old, newer, on(3, 'payment', 6000)]);
+    expect([left.get(old.id), left.get(newer.id)]).toEqual([0, 2000]);
+  });
+
+  test('what a day payment cannot use goes to the oldest', () => {
+    const old = on(0, 'charge', 5000);
+    const newer = on(2, 'charge', 3000);
+    const undone = on(2, 'charge', 1000);
+    const pay = on(3, 'payment', 4000, '2026-12-09');
+    // The 1000 charge of that day was undone later, so the payment is 1000 too big for the day.
+    const entries = [old, newer, undone, pay, reversalOf([old, newer, undone], undone.id, 'r1', base + 4 * DAY, 'mali')];
+    const left = unpaidByCharge(entries);
+    expect([left.get(old.id), left.get(newer.id)]).toEqual([4000, 0]);
+    expect(owedBy(entries)).toBe(4000);
+  });
+
+  test('undoing a day payment makes the day unpaid again', () => {
+    const charge = on(2, 'charge', 3000);
+    const pay = on(3, 'payment', 3000, '2026-12-09');
+    const entries = [charge, pay, reversalOf([charge, pay], pay.id, 'r2', base + 4 * DAY, 'mali')];
+    expect(unpaidOnDay(entries, '2026-12-09')).toBe(3000);
   });
 });

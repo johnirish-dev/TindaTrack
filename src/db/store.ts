@@ -15,6 +15,8 @@ import {
   assertCanWithdraw,
   heldFor,
   oldestUnpaidAt,
+  unpaidByCharge,
+  unpaidOnDay,
   owedBy,
   splitPayment,
   type UtangEntry,
@@ -1014,9 +1016,13 @@ export async function openStore(db: Db, { newId, now }: Options) {
       });
     },
 
-    /** One customer's entries, newest first. Undone ones say why instead of showing twice. */
-    sukiHistory(sukiId: string) {
-      return db.all<{
+    /**
+     * One customer's entries, newest first. Undone ones say why instead of
+     * showing twice. A charge also says how much of it is still unpaid.
+     */
+    async sukiHistory(sukiId: string) {
+      const left = unpaidByCharge(await utangOf(db, sukiId));
+      const rows = await db.all<{
         id: string;
         type: UtangType;
         amountCentavos: number;
@@ -1024,10 +1030,11 @@ export async function openStore(db: Db, { newId, now }: Options) {
         saleId: string | null;
         note: string | null;
         via: 'gcash' | 'lent' | null;
+        forDay: string | null;
         undoneReason: string | null;
         items: string | null;
       }>(
-        `SELECT e.id, e.type, e.amountCentavos, e.at, e.saleId, e.note, e.via,
+        `SELECT e.id, e.type, e.amountCentavos, e.at, e.saleId, e.note, e.via, e.forDay,
            (SELECT r.reason FROM utang_entries r WHERE r.reversesId = e.id AND r.deletedAt IS NULL) AS undoneReason,
            (SELECT group_concat(l.count || ' × ' || p.name || ' (' || l.label || ')', ', ')
             FROM sale_lines l JOIN products p ON p.id = l.productId WHERE l.saleId = e.saleId) AS items
@@ -1035,6 +1042,7 @@ export async function openStore(db: Db, { newId, now }: Options) {
          ORDER BY e.at DESC, e.seq DESC`,
         [sukiId],
       );
+      return rows.map((row) => ({ ...row, unpaidCentavos: left.get(row.id) ?? null }));
     },
 
     /** Utang from before the app: not a sale, and no stock changes. */
@@ -1192,6 +1200,15 @@ export async function openStore(db: Db, { newId, now }: Options) {
         if (split.depositCentavos > 0) {
           await addEntry(tx, sukiId, 'deposit', split.depositCentavos, { at, via, note: paid ? EXTRA_NOTE : undefined });
         }
+      });
+    },
+
+    /** Pays all that is unpaid from the utang of one day. */
+    payUtangDay(sukiId: string, day: string, via?: 'gcash'): Promise<void> {
+      return write(async (tx) => {
+        const owed = unpaidOnDay(await utangOf(tx, sukiId), day);
+        if (owed <= 0) throw new Error('Nothing is unpaid for that day');
+        await addEntry(tx, sukiId, 'payment', owed, { via, forDay: day });
       });
     },
 
