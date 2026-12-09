@@ -44,8 +44,10 @@ beforeEach(async () => {
 
 async function open() {
   await render(<SellScreen store={store} focusKey={0} />);
-  await screen.findByText('Choose amount');
+  await screen.findByText('₱55 a kilo');
 }
+
+const checkout = () => fireEvent.press(screen.getByText(/^Checkout \(/));
 
 async function scan(code = CODE, { stay = false } = {}) {
   await fireEvent.press(screen.getByText('Scan'));
@@ -59,8 +61,8 @@ async function scan(code = CODE, { stay = false } = {}) {
 test('a button adds one each tap, and the sale is still there after reopening', async () => {
   await open();
   await fireEvent.press(screen.getByText('Egg'));
-  // The first "Egg" is now the sale line; the button is the last one.
-  await fireEvent.press(screen.getAllByText('Egg').at(-1)!);
+  await fireEvent.press(screen.getByText('Egg'));
+  expect(screen.getByLabelText('2 of Egg piece')).toBeTruthy();
   expect(screen.getByLabelText('Total ₱18')).toBeTruthy();
 
   await screen.unmount();
@@ -75,9 +77,10 @@ test('scanning adds once; the number is then typed', async () => {
   expect(screen.getByLabelText('Total ₱9')).toBeTruthy();
   expect(screen.getByText(/already in the sale/)).toBeTruthy();
 
+  await checkout();
   await fireEvent.changeText(screen.getByLabelText('How many Egg piece'), '12');
   expect(screen.getByLabelText('Total ₱108')).toBeTruthy();
-  await fireEvent.press(screen.getByLabelText('Less Egg piece'));
+  await fireEvent.press(screen.getByLabelText('Remove one Egg piece'));
   expect(screen.getByLabelText('Total ₱99')).toBeTruthy();
 });
 
@@ -86,9 +89,10 @@ test('loose goods can be sold by any weight or peso amount', async () => {
   await fireEvent.press(screen.getByText('Rice'));
   await fireEvent.changeText(screen.getByLabelText('Other kilos'), '3/4');
   await fireEvent.press(screen.getByLabelText('Add Other kilos'));
-  expect(screen.getByText('0.75 kilo · ₱41')).toBeTruthy();
+  expect(screen.getByLabelText('Total ₱41')).toBeTruthy();
 
-  await fireEvent.press(screen.getByText('Choose amount'));
+  await fireEvent.press(screen.getByText('Rice'));
+  await fireEvent.press(screen.getByText('By pesos'));
   await fireEvent.changeText(screen.getByLabelText('Peso amount'), '20');
   await fireEvent.press(screen.getByLabelText('Add Peso amount'));
   expect(screen.getByLabelText('Total ₱61')).toBeTruthy();
@@ -122,11 +126,12 @@ test('a box barcode with no price asks before selling anything', async () => {
 
 const stockOf = async (name: string) => (await store.listProducts()).find((p) => p.name === name)?.stock;
 
-test('scan then Exact sells in two taps, and an undo puts the stock back', async () => {
+test('scan, Checkout, then Exact sells in three taps, and an undo puts the stock back', async () => {
   await open();
   await scan(CODE, { stay: true });
   expect(screen.getByText('Added Egg')).toBeTruthy();
-  await fireEvent.press(screen.getByText('Exact ₱9'));
+  await fireEvent.press(screen.getByText('Checkout ₱9'));
+  await fireEvent.press(screen.getByText('Exact cash'));
   expect(await screen.findByText('Change ₱0')).toBeTruthy();
   expect(screen.getByText(/Please count: Egg/)).toBeTruthy();
   expect(await stockOf('Egg')).toBe(-1);
@@ -144,6 +149,7 @@ test('cash shows the change and saves the seller name', async () => {
   await store.setSetting('sellerName', 'Ana');
   await open();
   await scan();
+  await checkout();
   await fireEvent.press(screen.getByText('Cash'));
   await fireEvent.changeText(screen.getByLabelText('Other amount'), '5');
   expect(screen.getByText('Not enough cash')).toBeTruthy();
@@ -156,6 +162,7 @@ test('cash shows the change and saves the seller name', async () => {
 test('utang adds a new customer and asks before saving', async () => {
   await open();
   await scan();
+  await checkout();
   await fireEvent.press(screen.getByText('Utang'));
   await fireEvent.changeText(screen.getByLabelText('Customer name'), 'Demo Suki');
   await fireEvent.press(screen.getByText('Add new customer "Demo Suki"'));
@@ -170,6 +177,7 @@ test('utang adds a new customer and asks before saving', async () => {
 
   // The list shows names only; the amount appears after picking one.
   await scan();
+  await checkout();
   await fireEvent.press(screen.getByText('Utang'));
   await screen.findByText('Demo Suki');
   expect(screen.queryByText(/owes/i)).toBeNull();
@@ -180,7 +188,8 @@ test('utang adds a new customer and asks before saving', async () => {
 test('pressing Exact twice at once saves one sale, and the next scan starts fresh', async () => {
   await open();
   await scan();
-  const exact = screen.getByText('Exact');
+  await checkout();
+  const exact = screen.getByText('Exact cash');
   await act(async () => {
     void fireEvent.press(exact);
     void fireEvent.press(exact);

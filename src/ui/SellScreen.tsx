@@ -2,7 +2,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useRef, useState } from 'react';
 import { Modal, ScrollView, StyleSheet, View } from 'react-native';
-import Animated, { FadeIn, FadeInDown, FadeOut, LinearTransition } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeInDown, FadeOut, LinearTransition, ZoomIn } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { CART, type Store } from '../db/store';
@@ -10,13 +10,15 @@ import { addToCart, cartTotal, fromSale, keyOf, readCart, refreshCart, setCount,
 import { formatPeso } from '../logic/money';
 import { changeFor, type SellOption } from '../logic/selling';
 import { BarcodeScanner } from './BarcodeScanner';
+import { cards } from './cards';
 import { confirm } from './confirm';
 import { CashSheet, UtangSheet } from './Payment';
 import { Press } from './Press';
 import { PriceCheck } from './PriceCheck';
 import { QuickAdd } from './QuickAdd';
+import { Select } from './Select';
 import { RecentSales, UndoSale } from './RecentSales';
-import { BigButton } from './Sheet';
+import { BigButton, Drawer } from './Sheet';
 import { SizeChooser, type SellUnit } from './SizeChooser';
 import { colors, digits, height, radius, space, text } from './theme';
 import { Text, TextInput } from './Text';
@@ -63,6 +65,9 @@ export function SellScreen({ store, focusKey, onServices }: { store: Store; focu
   const [sold, setSold] = useState<Sold | null>(null);
   const [undoing, setUndoing] = useState(false);
   const [history, setHistory] = useState(false);
+  /** The list of items, checked before paying. */
+  const [checkout, setCheckout] = useState(false);
+  const [category, setCategory] = useState('');
   /** Stops a double tap from saving the same sale twice. */
   const saving = useRef(false);
   // The latest values, for work that finishes after a scan.
@@ -217,75 +222,120 @@ export function SellScreen({ store, focusKey, onServices }: { store: Store; focu
   /** The app cannot see GCash, so the seller checks before it is saved. */
   async function payByGcash() {
     const total = cartTotal(cartNow.current);
+    setCheckout(false);
     const arrived = await confirm(`GCash ${formatPeso(total)}`, 'Check your GCash first: did the money arrive?', 'Yes, it arrived');
     if (arrived) await sell('cash', { cashCentavos: total, via: 'gcash' });
+    else setCheckout(true);
   }
 
   const clear = async () => {
-    if (await confirm('Clear the sale?', 'All items in this sale will be removed.', 'Clear')) keep([]);
+    setCheckout(false);
+    if (await confirm('Clear the sale?', 'All items in this sale will be removed.', 'Clear', true)) keep([]);
+    else setCheckout(true);
   };
+
+  function payExact() {
+    setCheckout(false);
+    sell('cash', { cashCentavos: cartTotal(cartNow.current) });
+  }
 
   if (!cart) return <Text style={styles.note}>{message || 'Please wait...'}</Text>;
 
   const wanted = search.trim().toLowerCase();
   const products = [...new Map(units.map((unit) => [unit.productId, unit])).values()];
-  const results = wanted ? products.filter((p) => p.name.toLowerCase().includes(wanted)).slice(0, 8) : [];
+  const categories = [...new Set(products.map((p) => p.category).filter(Boolean))].sort();
+  const inCategory = (p: SellUnit) => !category || p.category === category;
+  const results = wanted ? products.filter((p) => inCategory(p) && p.name.toLowerCase().includes(wanted)).slice(0, 8) : [];
   // Loose goods always have a button; other items only when switched on.
   const buttons = [
     ...products.filter((p) => p.baseUnit === 'gram'),
     ...units.filter((u) => u.baseUnit === 'piece' && u.quickButton),
   ];
 
-  /** − number +, in the same place on every box. The number can be typed. */
-  const stepper = (line: CartLine) => (
-    <Animated.View entering={FadeIn.duration(160)} style={styles.stepper}>
-      <Press
-        accessibilityRole="button"
-        accessibilityLabel={`Less ${line.name} ${line.label}`}
-        style={styles.step}
-        hitSlop={{ top: 8, bottom: 8 }}
-        onPress={() => keep(setCount(cartNow.current, line.key, line.count - 1))}
-      >
-        <Ionicons name="remove" size={18} color={colors.paper} />
-      </Press>
-      <Count line={line} onChange={(count) => keep(setCount(cartNow.current, line.key, count))} />
-      <Press
-        accessibilityRole="button"
-        accessibilityLabel={`More ${line.name} ${line.label}`}
-        style={styles.step}
-        hitSlop={{ top: 8, bottom: 8 }}
-        onPress={() => keep(setCount(cartNow.current, line.key, line.count + 1))}
-      >
-        <Ionicons name="add" size={18} color={colors.paper} />
-      </Press>
-    </Animated.View>
+  const change = (line: CartLine, count: number) => {
+    keep(setCount(cartNow.current, line.key, count));
+    if (!cartNow.current.length) setCheckout(false);
+  };
+
+  const round = (icon: 'add' | 'remove', label: string, onPress: () => void) => (
+    <Press accessibilityRole="button" accessibilityLabel={label} style={styles.round} hitSlop={4} onPress={onPress}>
+      <Ionicons name={icon} size={20} color={colors.greenDeep} />
+    </Press>
   );
 
-  /** A box that adds on tap. Once its item is in the sale it carries the stepper. */
-  const tile = (key: string, title: string, detail: string, onPress: () => void, line?: CartLine) => (
-    <View key={key} style={[styles.tile, line && styles.picked]}>
-      <Press accessibilityRole="button" style={styles.hit} onPress={onPress}>
+  /**
+   * A box that adds on tap. Once in the sale it shows how many in a circle on
+   * its corner, and the + becomes a − + pill.
+   */
+  const tile = (key: string, title: string, detail: string, onAdd: () => void, count = 0, onLess?: () => void, label = title) => (
+    <Animated.View key={key} layout={LinearTransition.duration(180)} style={[styles.tile, count > 0 && styles.picked]}>
+      <Press accessibilityRole="button" style={styles.hit} onPress={onAdd}>
         <Text style={styles.tileText} numberOfLines={2}>
           {title}
         </Text>
-        <Text style={detail.startsWith('₱') ? styles.tilePrice : styles.tileHint}>{detail}</Text>
+        <Text style={styles.tilePrice} numberOfLines={1}>
+          {detail}
+        </Text>
       </Press>
-      {line ? (
-        stepper(line)
+      {count > 0 && onLess ? (
+        <Animated.View entering={FadeIn.duration(160)} style={styles.pill}>
+          {round('remove', `Less ${label}`, onLess)}
+          {round('add', `More ${label}`, onAdd)}
+        </Animated.View>
       ) : (
-        <Press accessibilityRole="button" accessibilityLabel={`Add ${title}`} style={styles.add} hitSlop={8} onPress={onPress}>
-          <Ionicons name="add" size={18} color={colors.greenDeep} />
-        </Press>
+        <View style={styles.plus}>{round('add', `Add ${title}`, onAdd)}</View>
       )}
-    </View>
+      {count > 0 && (
+        <Animated.View key={count} entering={ZoomIn.duration(180)} pointerEvents="none" style={styles.badge}>
+          <Text style={styles.badgeText} accessibilityLabel={`${count} of ${label}`}>
+            {count}
+          </Text>
+        </Animated.View>
+      )}
+    </Animated.View>
   );
 
   const lineFor = (unit: SellUnit) =>
     unit.baseUnit === 'piece' ? cart.find((line) => line.key === keyOf(unit.productId, unit)) : undefined;
+  const looseIds = new Set(buttons.filter((unit) => unit.baseUnit === 'gram').map((unit) => unit.productId));
   const onButtons = new Set(buttons.map((unit) => lineFor(unit)?.key));
-  // Scanned, searched and loose items have no button: they get a box of their own.
-  const others = cart.filter((line) => !onButtons.has(line.key));
+  // Scanned and searched items have no button: they get a box of their own.
+  const others = cart.filter((line) => !onButtons.has(line.key) && !looseIds.has(line.productId));
   const count = cart.reduce((sum, line) => sum + line.count, 0);
+
+  /** The price shown on a search result. */
+  const priceOf = (product: SellUnit) => {
+    if (product.baseUnit === 'piece') return formatPeso(product.priceCentavos);
+    const kilo = units.find((u) => u.productId === product.productId && u.baseQty === 1000);
+    return kilo ? `${formatPeso(kilo.priceCentavos)} a kilo` : 'Choose amount';
+  };
+
+  const buttonTile = (unit: SellUnit) => {
+    if (unit.baseUnit === 'gram') {
+      const mine = cart.filter((line) => line.productId === unit.productId);
+      const kilo = units.find((u) => u.productId === unit.productId && u.baseQty === 1000);
+      const last = mine.at(-1);
+      return tile(
+        unit.productId,
+        unit.name,
+        kilo ? `${formatPeso(kilo.priceCentavos)} a kilo` : 'Choose amount',
+        () => pick(unit.productId),
+        mine.reduce((sum, line) => sum + line.count, 0),
+        last && (() => change(last, last.count - 1)),
+      );
+    }
+    const line = lineFor(unit);
+    const title = unit.baseQty === 1 ? unit.name : `${unit.name} (${unit.label})`;
+    return tile(
+      unit.unitId,
+      title,
+      formatPeso(unit.priceCentavos),
+      () => add(unit.productId, unit),
+      line?.count,
+      line && (() => change(line, line.count - 1)),
+      `${unit.name} ${unit.label}`,
+    );
+  };
 
   return (
     <View style={styles.screen}>
@@ -310,25 +360,15 @@ export function SellScreen({ store, focusKey, onServices }: { store: Store; focu
       <View style={styles.find}>
         <View style={styles.search}>
           <Ionicons name="search" size={20} color={colors.muted} />
-          <TextInput
-            style={styles.searchText}
-            value={search}
-            onChangeText={setSearch}
-            placeholder="Search by name"
-            autoCorrect={false}
-          />
+          <TextInput style={styles.searchText} value={search} onChangeText={setSearch} placeholder="Search" autoCorrect={false} />
         </View>
-        <Press
-          accessibilityRole="button"
-          style={styles.scan}
-          onPress={() => {
-            setScanNote('');
-            setCamera(true);
-          }}
-        >
-          <Ionicons name="barcode-outline" size={24} color={colors.paper} />
-          <Text style={styles.scanText}>Scan</Text>
-        </Press>
+        <Select
+          compact
+          label="Category"
+          value={category}
+          options={[{ value: '', label: 'All' }, ...categories.map((name) => ({ value: name, label: name }))]}
+          onChange={setCategory}
+        />
       </View>
       {sold && (
         <Animated.View entering={FadeInDown.duration(220)} style={styles.sold}>
@@ -341,43 +381,23 @@ export function SellScreen({ store, focusKey, onServices }: { store: Store; focu
         {!!message && <Text style={styles.warning}>{message}</Text>}
         {!!wanted && (
           <View style={styles.tiles}>
-            {results.map((p) => tile(p.productId, p.name, 'Add', () => pick(p.productId)))}
+            {results.map((p) => tile(p.productId, p.name, priceOf(p), () => pick(p.productId)))}
           </View>
         )}
         <View style={styles.tiles}>
-          {others.map((line) => (
-            <Animated.View
-              key={line.key}
-              entering={FadeIn.duration(180)}
-              exiting={FadeOut.duration(120)}
-              layout={LinearTransition.duration(180)}
-              style={[styles.tile, styles.picked]}
-            >
-              <View style={styles.hit}>
-                <Text style={styles.tileText} numberOfLines={2}>
-                  {line.name}
-                </Text>
-                <Text style={styles.lineDetail}>
-                  {line.label} · {formatPeso(line.priceCentavos * line.count)}
-                </Text>
-              </View>
-              {stepper(line)}
-            </Animated.View>
-          ))}
-        </View>
-        <View style={styles.tiles}>
-          {buttons.map((unit) =>
-            unit.baseUnit === 'gram'
-              ? tile(unit.productId, unit.name, 'Choose amount', () => pick(unit.productId))
-              : tile(
-                  unit.unitId,
-                  unit.baseQty === 1 ? unit.name : `${unit.name} (${unit.label})`,
-                  formatPeso(unit.priceCentavos),
-                  () => add(unit.productId, unit),
-                  lineFor(unit),
-                ),
+          {others.map((line) =>
+            tile(
+              line.key,
+              line.name,
+              `${line.label} · ${formatPeso(line.priceCentavos * line.count)}`,
+              () => change(line, line.count + 1),
+              line.count,
+              () => change(line, line.count - 1),
+              `${line.name} ${line.label}`,
+            ),
           )}
         </View>
+        <View style={styles.tiles}>{buttons.filter(inCategory).map(buttonTile)}</View>
         <TextInput
           style={styles.input}
           value={code}
@@ -393,50 +413,89 @@ export function SellScreen({ store, focusKey, onServices }: { store: Store; focu
         />
       </ScrollView>
 
-      {/* The counter: what to collect, then how it is paid. */}
-      <View style={styles.counter}>
-        <View style={styles.sum}>
-          {cart.length > 0 ? (
-            <View style={styles.left}>
-              <Text style={styles.note}>{count === 1 ? '1 item' : `${count} items`}</Text>
-              <Press accessibilityRole="button" style={styles.action} onPress={clear}>
-                <Text style={styles.actionText}>Clear</Text>
-              </Press>
-            </View>
-          ) : (
-            <Text style={styles.note}>No items yet</Text>
-          )}
-          <Text accessibilityLabel={`Total ${formatPeso(cartTotal(cart))}`} style={styles.counterTotal}>
+      {/* Within thumb reach: scan, then check the list and pay. */}
+      <View style={styles.dock}>
+        <Press
+          accessibilityRole="button"
+          style={styles.scan}
+          onPress={() => {
+            setScanNote('');
+            setCamera(true);
+          }}
+        >
+          <Ionicons name="barcode-outline" size={24} color={colors.greenDeep} />
+          <Text style={styles.scanText}>Scan</Text>
+        </Press>
+        <Press accessibilityRole="button" style={styles.checkout} disabled={!count} onPress={() => setCheckout(true)}>
+          <Text style={styles.checkoutText}>{count ? `Checkout (${count})` : 'Checkout'}</Text>
+          <Text accessibilityLabel={`Total ${formatPeso(cartTotal(cart))}`} style={styles.checkoutTotal}>
             {formatPeso(cartTotal(cart))}
           </Text>
-        </View>
-        {cart.length > 0 && (
+        </Press>
+      </View>
+
+      {checkout && (
+        <Drawer title="Check the items" onClose={() => setCheckout(false)}>
+          <View style={cards.card}>
+            {cart.map((line, index) => (
+              <Animated.View key={line.key} exiting={FadeOut.duration(120)} style={[cards.row, index > 0 && cards.divide]}>
+                <View style={cards.grow}>
+                  <Text style={cards.name}>{line.name}</Text>
+                  <Text style={cards.sub}>
+                    {line.label} · {formatPeso(line.priceCentavos * line.count)}
+                  </Text>
+                </View>
+                {round('remove', `Remove one ${line.name} ${line.label}`, () => change(line, line.count - 1))}
+                <Count line={line} onChange={(next) => change(line, next)} />
+                {round('add', `Add one ${line.name} ${line.label}`, () => change(line, line.count + 1))}
+              </Animated.View>
+            ))}
+          </View>
+          <View style={styles.sum}>
+            <Text style={cards.sub}>Total</Text>
+            <Text style={cards.money}>{formatPeso(cartTotal(cart))}</Text>
+          </View>
+          <BigButton label="Exact cash" onPress={payExact} />
           <View style={styles.pay}>
             <Press
               accessibilityRole="button"
-              style={[styles.payButton, styles.exact]}
-              onPress={() => sell('cash', { cashCentavos: cartTotal(cartNow.current) })}
+              style={styles.payButton}
+              onPress={() => {
+                setCheckout(false);
+                setPaying('cash');
+              }}
             >
-              <Text style={styles.exactText}>Exact</Text>
-            </Press>
-            <Press accessibilityRole="button" style={styles.payButton} onPress={() => setPaying('cash')}>
               <Text style={styles.payText}>Cash</Text>
             </Press>
             <Press accessibilityRole="button" style={styles.payButton} onPress={payByGcash}>
               <Text style={styles.payText}>GCash</Text>
             </Press>
-            <Press accessibilityRole="button" style={styles.payButton} onPress={() => setPaying('utang')}>
+            <Press
+              accessibilityRole="button"
+              style={styles.payButton}
+              onPress={() => {
+                setCheckout(false);
+                setPaying('utang');
+              }}
+            >
               <Text style={styles.payText}>Utang</Text>
             </Press>
           </View>
-        )}
-      </View>
+          <BigButton plain label="Add more" onPress={() => setCheckout(false)} />
+          <Press accessibilityRole="button" style={styles.action} onPress={clear}>
+            <Text style={styles.clearAll}>Clear all</Text>
+          </Press>
+        </Drawer>
+      )}
 
       {paying === 'cash' && (
         <CashSheet
           totalCentavos={cartTotal(cart)}
           onPay={(cashCentavos) => sell('cash', { cashCentavos })}
-          onClose={() => setPaying(null)}
+          onClose={() => {
+            setPaying(null);
+            setCheckout(true);
+          }}
         />
       )}
       {paying === 'utang' && (
@@ -444,7 +503,10 @@ export function SellScreen({ store, focusKey, onServices }: { store: Store; focu
           store={store}
           totalCentavos={cartTotal(cart)}
           onPick={(suki) => sell('utang', { suki })}
-          onClose={() => setPaying(null)}
+          onClose={() => {
+            setPaying(null);
+            setCheckout(true);
+          }}
         />
       )}
       {sold && undoing && (
@@ -460,10 +522,10 @@ export function SellScreen({ store, focusKey, onServices }: { store: Store; focu
         <BarcodeScanner many status={scanNote} onScanned={scanned} onClose={() => setCamera(false)}>
           {cart.length > 0 && (
             <BigButton
-              label={`Exact ${formatPeso(cartTotal(cart))}`}
+              label={`Checkout ${formatPeso(cartTotal(cart))}`}
               onPress={() => {
                 setCamera(false);
-                sell('cash', { cashCentavos: cartTotal(cartNow.current) });
+                setCheckout(true);
               }}
             />
           )}
@@ -504,35 +566,36 @@ const styles = StyleSheet.create({
   search: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.s, minHeight: height.other, paddingHorizontal: space.m, backgroundColor: colors.paper, borderWidth: 1, borderColor: colors.line, borderRadius: radius.s },
   searchText: { flex: 1, padding: 0, fontSize: text.body },
   input: { minHeight: height.other, borderWidth: 1, borderColor: colors.field, backgroundColor: colors.paper, borderRadius: radius.s, paddingHorizontal: space.m, fontSize: text.body },
-  scan: { flexDirection: 'row', gap: space.s, minHeight: height.other, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.l, backgroundColor: colors.green, borderRadius: radius.s },
-  scanText: { color: colors.paper, fontSize: text.body, fontWeight: 'bold' },
-  grow: { flex: 1 },
-  content: { gap: space.s, paddingBottom: space.l },
-  tiles: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: space.s },
-  tile: { width: '48.7%', minHeight: 120, padding: 6, backgroundColor: colors.paper, borderWidth: 2, borderColor: colors.paper, borderRadius: radius.m },
-  picked: { backgroundColor: colors.tint, borderColor: colors.green },
+  // Reaches the screen edges so the count circles are not cut off.
+  grow: { flex: 1, marginHorizontal: -space.l },
+  content: { gap: space.m, paddingHorizontal: space.l, paddingTop: space.m, paddingBottom: space.l },
+  tiles: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: space.m },
+  tile: { width: '48.2%', minHeight: 128, padding: 6, backgroundColor: colors.paper, borderWidth: 2, borderColor: colors.line, borderRadius: radius.m },
+  picked: { borderColor: colors.green },
   hit: { flexGrow: 1, paddingHorizontal: space.xs, paddingTop: space.xs },
-  tileText: { fontSize: text.small, lineHeight: 20, minHeight: 40, color: colors.muted },
+  tileText: { fontSize: text.small, lineHeight: 20, minHeight: 40, paddingRight: space.s },
   tilePrice: { fontSize: 18, lineHeight: 24, fontWeight: 'bold', ...digits },
-  tileHint: { fontSize: text.small, lineHeight: 24, fontWeight: '600', color: colors.green },
-  lineDetail: { fontSize: text.small, lineHeight: 24, fontWeight: 'bold', ...digits },
-  add: { alignSelf: 'flex-end', width: 36, height: 32, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.tint, borderRadius: 8 },
-  stepper: { alignSelf: 'flex-end', width: 112, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: colors.green, borderRadius: 8 },
-  step: { width: 36, height: 32, alignItems: 'center', justifyContent: 'center' },
-  count: { flex: 1, height: 32, padding: 0, textAlign: 'center', fontSize: 16, fontWeight: 'bold', color: colors.paper, ...digits },
+  plus: { alignSelf: 'flex-end' },
+  round: { width: 48, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 20, backgroundColor: colors.tint },
+  pill: { flexDirection: 'row', justifyContent: 'space-between', borderRadius: 20, backgroundColor: colors.tint },
+  badge: { position: 'absolute', top: -10, right: -8, minWidth: 28, height: 28, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center', borderRadius: 14, borderWidth: 2, borderColor: colors.paper, backgroundColor: colors.accent },
+  count: { minWidth: 40, height: 40, padding: 0, textAlign: 'center', fontSize: 16, fontWeight: 'bold', ...digits },
+  badgeText: { fontSize: text.small, lineHeight: 20, fontWeight: '800', color: colors.paper, ...digits },
   note: { fontSize: text.small, fontWeight: '600', color: colors.muted, ...digits },
   warning: { fontSize: text.body, fontWeight: 'bold', color: colors.danger },
   sold: { gap: space.s, padding: space.m, marginBottom: space.s, backgroundColor: colors.tint, borderRadius: radius.m },
   total: { fontSize: text.money, fontWeight: 'bold', color: colors.greenDeep, ...digits },
-  counter: { marginHorizontal: -space.l, paddingHorizontal: space.l, paddingTop: space.s, paddingBottom: space.m, backgroundColor: colors.paper, borderTopWidth: 1, borderColor: colors.line },
-  sum: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: height.other },
-  left: { flexDirection: 'row', alignItems: 'center' },
-  counterTotal: { fontSize: 30, fontWeight: '800', ...digits },
+  dock: { flexDirection: 'row', gap: space.s, marginHorizontal: -space.l, paddingHorizontal: space.l, paddingVertical: space.m, backgroundColor: colors.paper, borderTopWidth: 1, borderColor: colors.line },
+  scan: { width: 112, minHeight: 56, flexDirection: 'row', gap: space.s, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.tint, borderRadius: radius.s },
+  scanText: { color: colors.greenDeep, fontSize: text.body, fontWeight: 'bold' },
+  checkout: { flex: 1, minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.l, backgroundColor: colors.green, borderRadius: radius.s },
+  checkoutText: { color: colors.paper, fontSize: text.body, fontWeight: 'bold' },
+  checkoutTotal: { color: colors.paper, fontSize: 22, fontWeight: '800', ...digits },
+  sum: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   pay: { flexDirection: 'row', gap: space.s },
   payButton: { flex: 1, minHeight: height.other, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.tint, borderRadius: radius.s },
   payText: { fontSize: text.body, fontWeight: 'bold', color: colors.greenDeep },
-  exact: { flex: 1.5, backgroundColor: colors.gold },
-  exactText: { fontSize: text.body, fontWeight: 'bold', color: colors.onGold },
+  clearAll: { fontSize: text.small, fontWeight: '600', color: colors.danger },
   clear: { minHeight: height.other, justifyContent: 'center', alignItems: 'center', borderWidth: 2, borderColor: colors.green, borderRadius: radius.s, paddingHorizontal: 20 },
   clearText: { color: colors.green, fontSize: 16, fontWeight: 'bold' },
 });

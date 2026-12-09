@@ -11,6 +11,7 @@ jest.mock('react-native-reanimated', () => {
     useAnimatedProps: (work) => work(),
     withTiming: (value) => value,
     FadeIn: motion,
+    ZoomIn: motion,
     FadeInDown: motion,
     FadeOut: motion,
     LinearTransition: motion,

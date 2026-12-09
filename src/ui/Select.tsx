@@ -14,16 +14,20 @@ type Props<T extends string> = {
   value: T;
   options: { value: T; label: string }[];
   onChange: (value: T) => void;
+  /** Just the box, for beside a search field. The label names the panel. */
+  compact?: boolean;
 };
 
-export function Select<T extends string>({ label, value, options, onChange }: Props<T>) {
+export function Select<T extends string>({ label, value, options, onChange, compact }: Props<T>) {
   const [open, setOpen] = useState(false);
   const chosen = options.find((option) => option.value === value)?.label ?? '';
   return (
     <View style={styles.box}>
-      <Text style={cards.sub}>{label}</Text>
-      <Press accessibilityRole="button" accessibilityLabel={`${label}: ${chosen}`} style={styles.field} onPress={() => setOpen(true)}>
-        <Text style={cards.name}>{chosen}</Text>
+      {!compact && <Text style={cards.sub}>{label}</Text>}
+      <Press accessibilityRole="button" accessibilityLabel={`${label}: ${chosen}`} style={[styles.field, compact && styles.compact]} onPress={() => setOpen(true)}>
+        <Text style={cards.name} numberOfLines={1}>
+          {chosen}
+        </Text>
         <Ionicons name="chevron-down" size={20} color={colors.muted} />
       </Press>
       {open && (
@@ -53,5 +57,6 @@ export function Select<T extends string>({ label, value, options, onChange }: Pr
 
 const styles = StyleSheet.create({
   box: { gap: 4 },
+  compact: { gap: 4, maxWidth: 136, borderColor: colors.line },
   field: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 48, paddingHorizontal: 12, borderWidth: 1, borderColor: colors.field, borderRadius: 12, backgroundColor: colors.paper },
 });

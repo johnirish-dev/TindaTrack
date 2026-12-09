@@ -723,6 +723,7 @@ export async function openStore(db: Db, { newId, now }: Options) {
       return db.all<{
         productId: string;
         name: string;
+        category: string;
         baseUnit: 'piece' | 'gram';
         unitId: string;
         label: string;
@@ -730,7 +731,7 @@ export async function openStore(db: Db, { newId, now }: Options) {
         priceCentavos: number;
         quickButton: number;
       }>(
-        `SELECT p.id AS productId, p.name, p.baseUnit, u.id AS unitId, u.label, u.baseQty, u.priceCentavos, u.quickButton
+        `SELECT p.id AS productId, p.name, p.category, p.baseUnit, u.id AS unitId, u.label, u.baseQty, u.priceCentavos, u.quickButton
          FROM product_units u JOIN products p ON p.id = u.productId
          WHERE p.deletedAt IS NULL AND u.deletedAt IS NULL AND u.isSale = 1 AND u.priceCentavos IS NOT NULL
          ORDER BY p.name, u.seq`,

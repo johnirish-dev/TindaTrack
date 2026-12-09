@@ -37,7 +37,8 @@ test('a GCash sale is saved only after the money is confirmed', async () => {
   const ask = jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.[1].onPress?.());
   await render(<SellScreen store={store} focusKey={1} />);
   await fireEvent.press(await screen.findByText('Egg'));
-  await fireEvent.press(await screen.findByText('GCash'));
+  await fireEvent.press(await screen.findByText('Checkout (1)'));
+  await fireEvent.press(screen.getByText('GCash'));
   await waitFor(async () => expect((await store.recentSales())[0]).toMatchObject({ via: 'gcash', totalCentavos: 500 }));
   expect(ask).toHaveBeenCalled();
   ask.mockRestore();
