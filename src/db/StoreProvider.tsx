@@ -3,9 +3,12 @@
  * works on the demo file; otherwise on the real one.
  */
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { AppState, StyleSheet, View } from 'react-native';
 
 import { openPhoneStore } from './expo';
+import { phoneRandom } from './phoneRandom';
+import { RELAY_URL } from './relayConfig';
+import { syncNow } from './syncClient';
 import { Text } from '../ui/Text';
 import { colors } from '../ui/theme';
 
@@ -26,6 +29,9 @@ type Shared = {
   isDemo: boolean;
   /** Goes up when the data is swapped out, so screens know to read again. */
   revision: number;
+  /** Goes up when another phone's records arrive, so screens read again without closing. */
+  stamp: number;
+  dataChanged: () => void;
   /** For loading, clearing or restoring: closes, does the work, reopens. */
   changeData: (work: (current: Opened) => Promise<void>, options?: { keepOpen: boolean }) => Promise<void>;
 };
@@ -35,6 +41,7 @@ const StoreContext = createContext<Shared | null>(null);
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<{ opened: Opened; revision: number }>();
   const [error, setError] = useState('');
+  const [stamp, setStamp] = useState(0);
   const current = useRef<Opened | null>(null);
   const opening = useRef(false);
 
@@ -69,6 +76,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  const sharedStore = state?.opened.store;
+  const sharedDemo = state?.opened.isDemo;
+  // Share quietly when the app opens, comes back to the front, and every few minutes.
+  // Failures are ignored here: the Sharing section in More shows them when asked.
+  useEffect(() => {
+    if (!RELAY_URL || !sharedStore || sharedDemo) return;
+    const quietly = () =>
+      syncNow(sharedStore, { url: RELAY_URL, fetch, random: phoneRandom })
+        .then((result) => result.pulled > 0 && setStamp((n) => n + 1))
+        .catch(() => {});
+    quietly();
+    const timer = setInterval(quietly, 5 * 60 * 1000);
+    const listener = AppState.addEventListener('change', (next) => next === 'active' && quietly());
+    return () => {
+      clearInterval(timer);
+      listener.remove();
+    };
+  }, [sharedStore, sharedDemo]);
+
   if (!state) {
     return (
       <View style={styles.waiting}>
@@ -78,7 +104,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }
 
   const { store, isDemo } = state.opened;
-  return <StoreContext.Provider value={{ store, isDemo, revision: state.revision, changeData }}>{children}</StoreContext.Provider>;
+  return <StoreContext.Provider value={{ store, isDemo, revision: state.revision, stamp, dataChanged: () => setStamp((n) => n + 1), changeData }}>{children}</StoreContext.Provider>;
 }
 
 export function useStore(): Shared {

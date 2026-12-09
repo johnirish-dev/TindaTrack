@@ -1,0 +1,12 @@
+name = "tindatrack-relay"
+main = "index.ts"
+compatibility_date = "2026-12-01"
+
+[vars]
+MAX_SHOPS = "5"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "tindatrack"
+# Filled in when the database is created (see README.md). Not a secret.
+database_id = "PASTE_DATABASE_ID_HERE"

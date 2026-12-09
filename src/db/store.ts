@@ -565,13 +565,29 @@ export async function openStore(db: Db, { newId, now }: Options) {
       pushedUpTo: () => pushedUpTo(db),
       upToDate: () => upToDate(db),
 
-      /** Adds what another phone sent. Safe to repeat. */
-      receive(changes: Changes) {
-        return write(async (tx) => {
-          const result = await apply(tx, changes, storeId);
-          running.clear();
-          return result;
-        });
+      /** This phone's own id, which marks the batches it sends. */
+      deviceId: () => deviceId,
+
+      /**
+       * Adds what another phone sent. Safe to repeat. A phone with no records of
+       * its own, told to `adopt`, takes on the shop of what it receives.
+       */
+      async receive(changes: Changes, adopt = false) {
+        const before = storeId;
+        try {
+          return await write(async (tx) => {
+            if (adopt && changes?.storeId && changes.storeId !== storeId && (await isEmpty(tx))) {
+              await tx.run(`UPDATE settings SET value = ? WHERE key = 'storeId'`, [changes.storeId]);
+              storeId = changes.storeId;
+            }
+            const result = await apply(tx, changes, storeId);
+            running.clear();
+            return result;
+          });
+        } catch (error) {
+          storeId = before;
+          throw error;
+        }
       },
     },
 
