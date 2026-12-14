@@ -2,6 +2,7 @@
  * All reading and writing of store data. Screens call these functions and
  * never write SQL themselves.
  */
+import { readDeals, type Deal, type Pool } from '../logic/deals';
 import { normalizeBarcode } from '../logic/barcode';
 import { forecast, openDays } from '../logic/forecast';
 import { assertWhole } from '../logic/money';
@@ -72,6 +73,12 @@ export type NewProduct = {
   /** Unset means it is bought. */
   source?: 'grown' | 'made';
   units: NewUnit[];
+  /**
+   * Deals for pieces, such as 3 for ₱5. Unset leaves them as they are; null
+   * removes them. With `groupId` of a saved group, that group is changed for
+   * all its products. An empty name is this product's own deal.
+   */
+  pricing?: { groupId?: string; name: string; deals: Deal[] } | null;
   /** Stock already on the shelf, and what it cost if known. */
   opening?: { qty: number; paidCentavos?: number; at?: number };
   /** What was paid for how much, when there is no opening stock to carry it. */
@@ -79,6 +86,20 @@ export type NewProduct = {
 };
 
 export type Service = 'cashin' | 'cashout' | 'load';
+
+/** One size that can be sold, as the Benta screen needs it. */
+export type SellRow = {
+  productId: string;
+  name: string;
+  category: string;
+  baseUnit: 'piece' | 'gram';
+  unitId: string;
+  label: string;
+  baseQty: number;
+  priceCentavos: number;
+  quickButton: number;
+  pool?: Pool;
+};
 
 export type NewSale = {
   payment: 'cash' | 'utang';
@@ -210,6 +231,55 @@ export async function openStore(db: Db, { newId, now }: Options) {
   }
 
   /** Adds the size, or changes it when it has an id. Barcodes become exactly those given. */
+  /** The single piece a deal applies to: the first size of one that is sold. */
+  const singleUnit = async (tx: Sql, productId: string) =>
+    (
+      await tx.all<{ id: string; priceCentavos: number | null }>(
+        `SELECT id, priceCentavos FROM product_units WHERE productId = ? AND baseQty = 1 AND isSale = 1 AND deletedAt IS NULL
+         ORDER BY seq LIMIT 1`,
+        [productId],
+      )
+    )[0];
+
+  /** Keeps every product of a group at the group's price for one piece. */
+  async function priceMembers(tx: Sql, groupId: string, centavos: number) {
+    const members = await tx.all<{ id: string }>('SELECT id FROM products WHERE priceGroupId = ? AND deletedAt IS NULL', [groupId]);
+    for (const { id } of members) {
+      const unit = await singleUnit(tx, id);
+      if (unit && unit.priceCentavos !== centavos) {
+        await tx.run('UPDATE product_units SET priceCentavos = ?, updatedAt = ? WHERE id = ?', [centavos, now(), unit.id]);
+      }
+    }
+  }
+
+  /** Puts a product in a price group, makes one for it, or takes it out. */
+  async function savePricing(tx: Sql, productId: string, baseUnit: string, pricing: NewProduct['pricing']) {
+    if (pricing === undefined) return;
+    let groupId: string | null = null;
+    if (pricing && baseUnit === 'piece') {
+      const deals = readDeals(JSON.stringify(pricing.deals));
+      const single = deals.find(([count]) => count === 1);
+      if (!single || deals.length !== pricing.deals.length || new Set(deals.map(([count]) => count)).size !== deals.length) {
+        throw new Error('Check the deal prices');
+      }
+      if (!(await singleUnit(tx, productId))) throw new Error('Set the price for 1 piece first');
+      const name = pricing.name.trim();
+      const [saved] = pricing.groupId
+        ? await tx.all<{ id: string }>('SELECT id FROM price_groups WHERE id = ? AND deletedAt IS NULL', [pricing.groupId])
+        : [];
+      if (saved) {
+        groupId = saved.id;
+        await tx.run('UPDATE price_groups SET name = ?, deals = ?, updatedAt = ? WHERE id = ?', [name, JSON.stringify(deals), now(), groupId]);
+      } else {
+        groupId = await insert(tx, 'price_groups', { name, deals: JSON.stringify(deals) });
+      }
+      await tx.run('UPDATE products SET priceGroupId = ?, updatedAt = ? WHERE id = ?', [groupId, now(), productId]);
+      await priceMembers(tx, groupId, single[1]);
+      return;
+    }
+    await tx.run('UPDATE products SET priceGroupId = NULL, updatedAt = ? WHERE id = ? AND priceGroupId IS NOT NULL', [now(), productId]);
+  }
+
   async function saveUnit(tx: Sql, productId: string, { id, barcodes = [], ...unit }: NewUnit) {
     const full = { isSale: true, isPurchase: false, quickButton: false, ...unit };
     let unitId = id;
@@ -669,10 +739,11 @@ export async function openStore(db: Db, { newId, now }: Options) {
 
     addProduct(product: NewProduct): Promise<string> {
       return write(async (tx) => {
-        const { units, opening, cost, ...fields } = product;
+        const { units, opening, cost, pricing, ...fields } = product;
         await assertBarcodesFree(tx, units);
         const productId = await insert(tx, 'products', fields);
         for (const unit of units) await saveUnit(tx, productId, { ...unit, id: undefined });
+        await savePricing(tx, productId, fields.baseUnit, pricing);
         if (opening) {
           assertWhole(opening.qty, 'qty');
           await insert(tx, 'stock_movements', {
@@ -697,11 +768,16 @@ export async function openStore(db: Db, { newId, now }: Options) {
         baseUnit: 'piece' | 'gram';
         lowStockQty: number;
         source: 'grown' | 'made' | null;
+        priceGroupId: string | null;
       }>(
-        'SELECT name, category, baseUnit, lowStockQty, source FROM products WHERE id = ? AND deletedAt IS NULL',
+        'SELECT name, category, baseUnit, lowStockQty, source, priceGroupId FROM products WHERE id = ? AND deletedAt IS NULL',
         [productId],
       );
       if (!product) throw new Error('This product no longer exists');
+      const [group] = await db.all<{ id: string; name: string; deals: string }>(
+        'SELECT id, name, deals FROM price_groups WHERE id = ? AND deletedAt IS NULL',
+        [product.priceGroupId],
+      );
       const units = await db.all<{
         id: string;
         label: string;
@@ -718,6 +794,7 @@ export async function openStore(db: Db, { newId, now }: Options) {
       const history = await movementsOf(db, productId);
       return {
         ...product,
+        group: group ? { id: group.id, name: group.name, deals: readDeals(group.deals) } : null,
         units: units.map((unit) => ({
           ...unit,
           barcodes: codes.filter((code) => code.unitId === unit.id).map((code) => code.barcode),
@@ -757,6 +834,17 @@ export async function openStore(db: Db, { newId, now }: Options) {
         for (const unit of units) {
           if (unit.id && !saved.some((old) => old.id === unit.id)) throw new Error('This size no longer exists');
           await saveUnit(tx, productId, unit);
+        }
+        await savePricing(tx, productId, baseUnit, product.pricing);
+        // A product already in a group keeps the group's price for one piece.
+        if (product.pricing === undefined) {
+          const [group] = await tx.all<{ id: string; deals: string }>(
+            `SELECT g.id, g.deals FROM price_groups g JOIN products p ON p.priceGroupId = g.id
+             WHERE p.id = ? AND g.deletedAt IS NULL`,
+            [productId],
+          );
+          const single = group && readDeals(group.deals).find(([count]) => count === 1);
+          if (single) await priceMembers(tx, group.id, single[1]);
         }
         // Only fills a gap: a known cost comes from the stock history.
         if (product.cost && !inventoryOf(await movementsOf(tx, productId)).costKnown) {
@@ -799,11 +887,13 @@ export async function openStore(db: Db, { newId, now }: Options) {
         priceCentavos: number | null;
         unitLabel: string | null;
         hasCost: number;
+        deals: string | null;
       }>(
         `SELECT p.id, p.name, p.category, p.baseUnit, p.source,
            (SELECT COALESCE(SUM(m.qty), 0) FROM stock_movements m WHERE m.productId = p.id AND m.deletedAt IS NULL) AS stock,
            (SELECT u.priceCentavos ${mainUnit}) AS priceCentavos,
            (SELECT u.label ${mainUnit}) AS unitLabel,
+           (SELECT g.deals FROM price_groups g WHERE g.id = p.priceGroupId AND g.deletedAt IS NULL) AS deals,
            (p.source = 'grown' OR EXISTS (SELECT 1 FROM stock_movements c WHERE c.productId = p.id AND c.paidCentavos IS NOT NULL
              AND c.reversesId IS NULL AND c.deletedAt IS NULL
              AND NOT EXISTS (SELECT 1 FROM stock_movements r WHERE r.reversesId = c.id))) IS TRUE AS hasCost
@@ -811,9 +901,19 @@ export async function openStore(db: Db, { newId, now }: Options) {
       );
     },
 
+    /** The named price groups, to choose from, with how many products each has. */
+    async listPriceGroups() {
+      const rows = await db.all<{ id: string; name: string; deals: string; products: number }>(
+        `SELECT g.id, g.name, g.deals,
+           (SELECT COUNT(*) FROM products p WHERE p.priceGroupId = g.id AND p.deletedAt IS NULL) AS products
+         FROM price_groups g WHERE g.deletedAt IS NULL AND g.name <> '' ORDER BY g.name, g.createdAt, g.id`,
+      );
+      return rows.filter((group) => group.products > 0).map((group) => ({ ...group, deals: readDeals(group.deals) }));
+    },
+
     /** Every size that can be sold, for the Benta screen. */
-    listSellUnits() {
-      return db.all<{
+    async listSellUnits() {
+      const rows = await db.all<{
         productId: string;
         name: string;
         category: string;
@@ -823,12 +923,27 @@ export async function openStore(db: Db, { newId, now }: Options) {
         baseQty: number;
         priceCentavos: number;
         quickButton: number;
+        groupId: string | null;
+        groupName: string | null;
+        deals: string | null;
       }>(
-        `SELECT p.id AS productId, p.name, p.category, p.baseUnit, u.id AS unitId, u.label, u.baseQty, u.priceCentavos, u.quickButton
+        `SELECT p.id AS productId, p.name, p.category, p.baseUnit, u.id AS unitId, u.label, u.baseQty, u.priceCentavos, u.quickButton,
+           g.id AS groupId, g.name AS groupName, g.deals
          FROM product_units u JOIN products p ON p.id = u.productId
+         LEFT JOIN price_groups g ON g.id = p.priceGroupId AND g.deletedAt IS NULL
          WHERE p.deletedAt IS NULL AND u.deletedAt IS NULL AND u.isSale = 1 AND u.priceCentavos IS NOT NULL
          ORDER BY p.name, u.seq`,
       );
+      // Only one single piece of each product is priced by its group; a pack keeps its own price.
+      const done = new Set<string>();
+      return rows.map(({ groupId, groupName, deals, ...unit }): SellRow => {
+        if (!groupId || unit.baseUnit !== 'piece' || unit.baseQty !== 1 || done.has(unit.productId)) return unit;
+        done.add(unit.productId);
+        const list = readDeals(deals);
+        const single = list.find(([count]) => count === 1);
+        if (!single) return unit;
+        return { ...unit, priceCentavos: single[1], pool: { id: groupId, name: groupName ?? '', deals: list } };
+      });
     },
 
     recordRestock({ place, lines, at = now(), clearSetting }: NewRestock): Promise<string> {
@@ -902,6 +1017,18 @@ export async function openStore(db: Db, { newId, now }: Options) {
           now(),
           unitId,
         ]);
+        // The price of one piece of a grouped product is the group's price for one.
+        const [grouped] = await tx.all<{ productId: string; id: string; deals: string }>(
+          `SELECT p.id AS productId, g.id, g.deals FROM product_units u
+           JOIN products p ON p.id = u.productId JOIN price_groups g ON g.id = p.priceGroupId
+           WHERE u.id = ? AND u.baseQty = 1 AND g.deletedAt IS NULL`,
+          [unitId],
+        );
+        if (grouped && (await singleUnit(tx, grouped.productId))?.id === unitId) {
+          const deals = readDeals(grouped.deals).map((deal) => (deal[0] === 1 ? [1, priceCentavos] : deal));
+          await tx.run('UPDATE price_groups SET deals = ?, updatedAt = ? WHERE id = ?', [JSON.stringify(deals), now(), grouped.id]);
+          await priceMembers(tx, grouped.id, priceCentavos);
+        }
       });
     },
 

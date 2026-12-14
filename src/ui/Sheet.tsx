@@ -35,17 +35,46 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
 }
 
 /** A short panel from the bottom. Tapping outside closes it. */
-export function Drawer({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Drawer({
+  title,
+  onClose,
+  children,
+  footer,
+  sticky,
+}: {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+  /** Stays at the bottom while the rest scrolls. */
+  footer?: ReactNode;
+  /** With a footer: which children stay at the top while their items scroll. */
+  sticky?: number[];
+}) {
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView behavior="padding" style={styles.shade}>
         <Pressable accessibilityLabel="Close panel" style={styles.outside} onPress={onClose} />
         <View style={styles.drawer}>
           <SafeAreaView edges={['bottom']} style={styles.shrink}>
-            <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-              <Text style={styles.drawerTitle}>{title}</Text>
-              {children}
-            </ScrollView>
+            {footer ? (
+              <>
+                <Text style={[styles.drawerTitle, styles.fixedTitle]}>{title}</Text>
+                <ScrollView
+                  style={styles.shrink}
+                  contentContainerStyle={styles.list}
+                  stickyHeaderIndices={sticky}
+                  keyboardShouldPersistTaps="handled"
+                >
+                  {children}
+                </ScrollView>
+                <View style={styles.footer}>{footer}</View>
+              </>
+            ) : (
+              <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+                <Text style={styles.drawerTitle}>{title}</Text>
+                {children}
+              </ScrollView>
+            )}
           </SafeAreaView>
         </View>
       </KeyboardAvoidingView>
@@ -61,6 +90,9 @@ const styles = StyleSheet.create({
   drawerTitle: { fontSize: 18, fontWeight: 'bold', color: colors.ink },
   screen: { flex: 1, backgroundColor: colors.background },
   content: { padding: space.l, gap: space.s },
+  fixedTitle: { paddingHorizontal: space.l, paddingTop: space.l, paddingBottom: space.s },
+  list: { paddingHorizontal: space.l, paddingBottom: space.s, gap: space.s },
+  footer: { paddingHorizontal: space.l, paddingTop: space.s, paddingBottom: space.l, gap: space.s },
   title: { fontSize: 22, fontWeight: 'bold', color: colors.ink },
   button: {
     minHeight: height.other,

@@ -53,10 +53,10 @@ const SERVICES = `kind TEXT NOT NULL CHECK (kind IN ('cashin', 'cashout', 'load'
 
 const VERSION_1_TABLES = Object.keys(TABLES);
 
-export const TABLE_NAMES = [...VERSION_1_TABLES, 'services'];
+export const TABLE_NAMES = [...VERSION_1_TABLES, 'services', 'price_groups'];
 
 /** Tables a backup of an older version does not have. */
-export const ADDED_IN: Record<string, number> = { services: 2 };
+export const ADDED_IN: Record<string, number> = { services: 2, price_groups: 6 };
 
 const VERSION_1 = [
   // CHECK rules must come after all columns, so the common columns go first.
@@ -98,7 +98,7 @@ const VERSION_4 = 'CREATE INDEX sale_lines_by_sale ON sale_lines (saleId);';
  * The tables phones share. Settings stay on each phone (the unfinished sale, the
  * seller name), and so does the shopping list, which is one phone's plan.
  */
-export const SYNCED_TABLES = [
+const SYNCED_IN_VERSION_5 = [
   'products',
   'product_units',
   'product_barcodes',
@@ -111,6 +111,17 @@ export const SYNCED_TABLES = [
   'utang_entries',
   'services',
 ];
+
+export const SYNCED_TABLES = [...SYNCED_IN_VERSION_5, 'price_groups'];
+
+/** Notes every added or changed row of one table, to be sent to the other phones. */
+const noteChanges = (name: string) =>
+  ['INSERT', 'UPDATE'].map(
+    (when) =>
+      `CREATE TRIGGER ${name}_noted_${when.toLowerCase()} AFTER ${when} ON ${name}
+         WHEN (SELECT value FROM sync_state WHERE key = 'applying') = '0'
+         BEGIN INSERT INTO sync_outbox (tbl, rowId) VALUES ('${name}', NEW.id); END;`,
+  );
 
 // Sharing between phones. A trigger notes every row that is added or changed, so
 // no way of writing data can be missed. The notes are skipped while another
@@ -126,19 +137,24 @@ const VERSION_5 = [
   'CREATE TABLE sync_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);',
   "INSERT INTO sync_state (key, value) VALUES ('applying', '0'), ('pushed', '0');",
   'CREATE TABLE sync_outbox (n INTEGER PRIMARY KEY AUTOINCREMENT, tbl TEXT NOT NULL, rowId TEXT NOT NULL);',
-  ...SYNCED_TABLES.flatMap((name) => [
-    ...['INSERT', 'UPDATE'].map(
-      (when) =>
-        `CREATE TRIGGER ${name}_noted_${when.toLowerCase()} AFTER ${when} ON ${name}
-         WHEN (SELECT value FROM sync_state WHERE key = 'applying') = '0'
-         BEGIN INSERT INTO sync_outbox (tbl, rowId) VALUES ('${name}', NEW.id); END;`,
-    ),
+  ...SYNCED_IN_VERSION_5.flatMap((name) => [
+    ...noteChanges(name),
     `INSERT INTO sync_outbox (tbl, rowId) SELECT '${name}', id FROM ${name} ORDER BY seq;`,
   ]),
 ].join('\n');
 
+// Deals such as "3 for ₱5". A group holds its prices as one value, so the
+// newest change replaces the whole set. A product's own deal is a group with
+// no name and one product.
+const VERSION_6 = [
+  `CREATE TABLE price_groups (${COMMON}, name TEXT NOT NULL, deals TEXT NOT NULL);`,
+  'CREATE INDEX price_groups_seq ON price_groups (seq);',
+  'ALTER TABLE products ADD COLUMN priceGroupId TEXT DEFAULT NULL;',
+  ...noteChanges('price_groups'),
+].join('\n');
+
 /** One entry per version. Never edit a released one: add the next. */
-export const MIGRATIONS = [VERSION_1, VERSION_2, VERSION_3, VERSION_4, VERSION_5];
+export const MIGRATIONS = [VERSION_1, VERSION_2, VERSION_3, VERSION_4, VERSION_5, VERSION_6];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
 

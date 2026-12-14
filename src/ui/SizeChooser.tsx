@@ -28,7 +28,7 @@ export function SizeChooser({ units, note, onChoose, onClose }: Props) {
   const [by, setBy] = useState<'kilos' | 'pesos'>('kilos');
   const [typed, setTyped] = useState('');
   const [message, setMessage] = useState('');
-  const options = units.map(({ label, baseQty, priceCentavos }) => ({ label, baseQty, priceCentavos }));
+  const options = units.map(({ label, baseQty, priceCentavos, pool }) => ({ label, baseQty, priceCentavos, ...(pool && { pool }) }));
   const perKilo = units[0].baseUnit === 'gram' ? options.find((option) => option.baseQty === 1000) : undefined;
   const label = by === 'kilos' ? 'Other kilos' : 'Peso amount';
 

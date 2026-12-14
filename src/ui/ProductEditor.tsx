@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View, type KeyboardTypeOptions } from 'react-native';
 
 import type { Store } from '../db/store';
+import { priceTable, type Deal } from '../logic/deals';
 import { formatPeso, parsePeso } from '../logic/money';
 import { isBelowCost, PROFIT_PERCENTS, suggestedPrice } from '../logic/pricing';
 import {
@@ -14,6 +15,7 @@ import {
   qtyText,
   toProduct,
   typedCost,
+  typedDeals,
   type BaseUnit,
   type ProductForm,
   type SizeRow,
@@ -39,6 +41,12 @@ const LOOSE_SIZES = [
 
 type Saved = Awaited<ReturnType<Store['getProduct']>>;
 
+/** Every deal except the price of one piece, which is typed with the size. */
+const dealRows = (deals: Deal[]) =>
+  deals.filter(([count]) => count > 1).map(([count, centavos]) => ({ count: String(count), price: pesoText(centavos) }));
+
+type Group = Awaited<ReturnType<Store['listPriceGroups']>>[number];
+
 function formOf(saved: Saved): ProductForm {
   return {
     ...emptyForm(saved.baseUnit),
@@ -46,6 +54,11 @@ function formOf(saved: Saved): ProductForm {
     category: saved.category,
     source: saved.source ?? undefined,
     lowStock: saved.lowStockQty ? qtyText(saved.lowStockQty, saved.baseUnit) : '',
+    group: saved.group?.name ? saved.group.id : '',
+    groupName: saved.group?.name ?? '',
+    deals: dealRows(saved.group?.deals ?? []),
+    ownGroupId: saved.group && !saved.group.name ? saved.group.id : undefined,
+    hadPricing: !!saved.group,
     sizes: saved.units.map((unit) => ({
       id: unit.id,
       label: unit.label,
@@ -104,6 +117,7 @@ export function ProductEditor({ store, productId, onDone }: Props) {
   const [form, setForm] = useState<ProductForm | null>(productId ? null : emptyForm());
   const [saved, setSaved] = useState<Saved>();
   const [categories, setCategories] = useState<string[]>([]);
+  const [groups, setGroups] = useState<Group[]>([]);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   /** Which size the camera is reading for. */
@@ -124,6 +138,7 @@ export function ProductEditor({ store, productId, onDone }: Props) {
 
   useEffect(() => {
     store.listProducts().then((all) => setCategories([...new Set(all.map((p) => p.category))].sort()), say);
+    store.listPriceGroups().then(setGroups, say);
     if (!productId) return;
     store.getProduct(productId).then((found) => {
       setSaved(found);
@@ -154,9 +169,55 @@ export function ProductEditor({ store, productId, onDone }: Props) {
     change({ baseUnit, sizes: sizesFor.current[baseUnit] ?? emptyForm(baseUnit).sizes });
   }
 
+  /** The size that is one piece: its price is also the price of one in a deal. */
+  const single = form.sizes.findIndex((size) => parseQty(size.qty, 'piece') === 1);
+
+  function joinGroup(group: string) {
+    const found = groups.find((g) => g.id === group);
+    // Leaving a group leaves its deals behind; a product's own deals stay.
+    const left = groups.some((g) => g.id === form!.group);
+    if (!found) return change({ group, groupName: '', ...(left && { deals: [] }) });
+    const one = found.deals.find(([count]) => count === 1);
+    const price = one ? pesoText(one[1]) : '';
+    const sizes = single < 0 ? [...form!.sizes, emptySize('piece', '1')] : form!.sizes;
+    change({
+      group,
+      groupName: found.name,
+      deals: dealRows(found.deals),
+      sizes: sizes.map((size, i) => (i === (single < 0 ? sizes.length - 1 : single) ? { ...size, price } : size)),
+    });
+  }
+
+  const changeDeal = (index: number, part: Partial<ProductForm['deals'][number]>) =>
+    change({ deals: form.deals.map((deal, i) => (i === index ? { ...deal, ...part } : deal)) });
+
+  const dealBelowCost = (deal: ProductForm['deals'][number]) => {
+    const count = parseQty(deal.count, 'piece');
+    const price = parsePeso(deal.price);
+    return !!(cost && count && price && isBelowCost(price, cost.paidCentavos, cost.forQty, count));
+  };
+
+  /** What 1, 2, 3 … pieces would cost, or nothing while a row is unfinished. */
+  function table() {
+    const one = single < 0 ? null : parsePeso(form!.sizes[single].price);
+    if (!one || (!form!.group && !form!.deals.length)) return [];
+    try {
+      return priceTable([[1, one], ...typedDeals(form!.deals)]);
+    } catch {
+      return [];
+    }
+  }
+  const shared = groups.find((g) => g.id === form.group)?.products ?? 0;
+
   async function save() {
     setBusy(true);
     try {
+      const taken = groups.find((g) => g.name.toLowerCase() === form!.groupName.trim().toLowerCase());
+      if (form!.group === 'new' && taken) {
+        joinGroup(taken.id);
+        setBusy(false);
+        return setMessage(`There is already a group called ${taken.name}. It is now chosen: check its prices, then Save.`);
+      }
       const product = toProduct(form!.source ? { ...form!, paid: '', paidFor: '' } : form!);
       // Without a cost there is no profit figure, so a new product needs one.
       if (!productId && !form!.source && !typedCost(form!)) throw new Error('Enter the cost: amount paid and for how many');
@@ -304,6 +365,59 @@ export function ProductEditor({ store, productId, onDone }: Props) {
         <Choice label="+ Another size" onPress={() => addSize('', '')} />
       </View>
       <Text style={styles.note}>No price = used for buying only (such as a sack or box).</Text>
+
+      {!loose && (
+        <>
+          <Text style={styles.heading}>Deals</Text>
+          <Select
+            label="Price group (these count together)"
+            value={form.group}
+            options={[
+              { value: '', label: 'None' },
+              ...groups.map((group) => ({ value: group.id, label: group.name })),
+              { value: 'new', label: 'New group' },
+            ]}
+            onChange={joinGroup}
+          />
+          {!!form.group && (
+            <Field label="Group name" required value={form.groupName} onChange={(groupName) => change({ groupName })} />
+          )}
+          {shared > 0 && (
+            <Text style={styles.note}>
+              Shared by {shared} {shared === 1 ? 'product' : 'products'}. A change to its prices changes all of them.
+            </Text>
+          )}
+          {form.deals.map((deal, index) => (
+            <View key={index} style={styles.card}>
+              <Field label="How many pieces" required value={deal.count} onChange={(count) => changeDeal(index, { count })} keyboard="number-pad" />
+              <Field label="Price for that many" required value={deal.price} onChange={(price) => changeDeal(index, { price })} keyboard="decimal-pad" />
+              {dealBelowCost(deal) && <Text style={styles.warning}>Below cost!</Text>}
+              <Choice label="Remove deal" onPress={() => change({ deals: form.deals.filter((_, i) => i !== index) })} />
+            </View>
+          ))}
+          <View style={styles.row}>
+            <Choice label="+ Add a deal (so many for one price)" onPress={() => change({ deals: [...form.deals, { count: '', price: '' }] })} />
+          </View>
+          {table().length > 0 && (
+            <>
+              <Text style={cards.sub}>What a customer pays</Text>
+              <View style={cards.card}>
+                {table().map((row, index) => (
+                  <View key={row.pieces} style={[cards.row, index > 0 && cards.divide]}>
+                    <View style={cards.grow}>
+                      <Text style={cards.name}>
+                        {row.pieces} {row.pieces === 1 ? 'piece' : 'pieces'}
+                      </Text>
+                      <Text style={cards.sub}>{row.how}</Text>
+                    </View>
+                    <Text style={cards.name}>{formatPeso(row.total)}</Text>
+                  </View>
+                ))}
+              </View>
+            </>
+          )}
+        </>
+      )}
 
       {!productId && (
         <Field

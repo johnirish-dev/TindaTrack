@@ -4,6 +4,7 @@
  */
 import type { NewProduct } from '../db/store';
 import { normalizeBarcode } from './barcode';
+import type { Deal } from './deals';
 import { divideRounded, parsePeso } from './money';
 
 export type BaseUnit = 'piece' | 'gram';
@@ -34,7 +35,18 @@ export type ProductForm = {
   stock: string;
   lowStock: string;
   sizes: SizeRow[];
+  /** The price group: '' for none, 'new', or a saved group's id. */
+  group: string;
+  groupName: string;
+  /** "So many for one price", besides the price of one piece. */
+  deals: DealRow[];
+  /** The product's own unnamed group, when it has one. */
+  ownGroupId?: string;
+  /** Saved with deals or in a group, so emptying them must take that away. */
+  hadPricing?: boolean;
 };
+
+export type DealRow = { count: string; price: string };
 
 export const emptySize = (label = '', qty = ''): SizeRow => ({ label, qty, price: '', barcode: '' });
 
@@ -47,6 +59,9 @@ export const emptyForm = (baseUnit: BaseUnit = 'piece'): ProductForm => ({
   stock: '',
   lowStock: '',
   sizes: [baseUnit === 'piece' ? emptySize('piece', '1') : emptySize('1 kilo', '1')],
+  group: '',
+  groupName: '',
+  deals: [],
 });
 
 /** "24" pieces, or "0.25" or "1/4" kilo as grams. Null if unclear. */
@@ -78,6 +93,35 @@ export function oddAmount(product: NewProduct): string | null {
   const amounts = [...product.units.map((unit) => unit.baseQty), product.opening?.qty ?? 0, product.lowStockQty];
   const most = Math.max(...amounts);
   return most > MANY_GRAMS ? `You entered ${most / 1000} kilos. Is that right?` : null;
+}
+
+/** The deal rows as numbers. Throws for a row that is half filled or unclear. */
+export function typedDeals(rows: DealRow[]): Deal[] {
+  const deals = rows
+    .filter((row) => row.count.trim() || row.price.trim())
+    .map((row): Deal => {
+      const count = parseQty(row.count, 'piece');
+      const price = parsePeso(row.price);
+      if (!count || count < 2 || !price) throw new Error('For each deal, enter how many (2 or more) and the price');
+      return [count, price];
+    })
+    .sort((a, b) => a[0] - b[0]);
+  if (new Set(deals.map(([count]) => count)).size !== deals.length) throw new Error('Two deals are for the same number of pieces');
+  return deals;
+}
+
+/** What to do with the product's price group, from the form. */
+function pricingOf(form: ProductForm, units: NewProduct['units']): NewProduct['pricing'] {
+  const removed = form.hadPricing ? null : undefined;
+  if (form.baseUnit !== 'piece') return removed;
+  const extras = typedDeals(form.deals);
+  if (!form.group && !extras.length) return removed;
+  const single = units.find((unit) => unit.isSale && unit.baseQty === 1);
+  if (!single?.priceCentavos) throw new Error('Set the price for 1 piece first');
+  const name = form.group ? form.groupName.trim() : '';
+  if (form.group === 'new' && !name) throw new Error('Name the price group');
+  const groupId = form.group === 'new' ? undefined : form.group || form.ownGroupId;
+  return { groupId, name, deals: [[1, single.priceCentavos], ...extras] };
 }
 
 /** Throws a short message for the first thing that is missing or unclear. */
@@ -146,6 +190,7 @@ export function toProduct(form: ProductForm): NewProduct {
     baseUnit: form.baseUnit,
     lowStockQty: amount(form.lowStock, 'Low stock amount') ?? 0,
     units,
+    pricing: pricingOf(form, units),
     opening: stock
       ? { qty: stock, paidCentavos: cost ? divideRounded(cost.paidCentavos * stock, cost.forQty) : undefined }
       : undefined,

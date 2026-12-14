@@ -1,12 +1,13 @@
 /** Benta: build a sale by scanning, searching or tapping a button. */
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { Modal, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown, FadeOut, LinearTransition, ZoomIn } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { CART, type Store } from '../db/store';
-import { addToCart, cartTotal, fromSale, keyOf, readCart, refreshCart, setCount, toSaleLines, type CartLine, type Kind } from '../logic/cart';
+import { addToCart, cartTotal, fromSale, keyOf, priceCart, readCart, refreshCart, setCount, toSaleLines, type CartLine, type Kind } from '../logic/cart';
+import { dealText, howText, bestPrice } from '../logic/deals';
 import { formatPeso } from '../logic/money';
 import { changeFor, type SellOption } from '../logic/selling';
 import { BarcodeScanner } from './BarcodeScanner';
@@ -251,7 +252,8 @@ export function SellScreen({ store, focusKey, onServices }: { store: Store; focu
   const buttons = [
     ...products.filter((p) => p.baseUnit === 'gram'),
     ...units.filter((u) => u.baseUnit === 'piece' && u.quickButton),
-  ];
+    // Items of a price group (candies) come first, together.
+  ].sort((a, b) => Number(!a.pool?.name) - Number(!b.pool?.name));
 
   const change = (line: CartLine, count: number) => {
     keep(setCount(cartNow.current, line.key, count));
@@ -304,8 +306,13 @@ export function SellScreen({ store, focusKey, onServices }: { store: Store; focu
   const others = cart.filter((line) => !onButtons.has(line.key) && !looseIds.has(line.productId));
   const count = cart.reduce((sum, line) => sum + line.count, 0);
 
+  const priced = priceCart(cart);
+  const amountOf = (line: CartLine) => priced.lines.get(line.key)!;
+
   /** The price shown on a search result. */
   const priceOf = (product: SellUnit) => {
+    const pooled = units.find((u) => u.productId === product.productId && u.pool);
+    if (pooled) return dealText(pooled.pool!.deals);
     if (product.baseUnit === 'piece') return formatPeso(product.priceCentavos);
     const kilo = units.find((u) => u.productId === product.productId && u.baseQty === 1000);
     return kilo ? `${formatPeso(kilo.priceCentavos)} a kilo` : 'Choose amount';
@@ -330,13 +337,83 @@ export function SellScreen({ store, focusKey, onServices }: { store: Store; focu
     return tile(
       unit.unitId,
       title,
-      formatPeso(unit.priceCentavos),
+      unit.pool ? dealText(unit.pool.deals) : formatPeso(unit.priceCentavos),
       () => add(unit.productId, unit),
       line?.count,
       line && (() => change(line, line.count - 1)),
       `${unit.name} ${unit.label}`,
     );
   };
+
+  /** One line of the checkout list, with its own minus, number and plus. */
+  const lineRow = (line: CartLine, detail: string | null, extra?: object) => (
+    <Animated.View key={line.key} exiting={FadeOut.duration(120)} style={[cards.row, extra]}>
+      <View style={cards.grow}>
+        <Text style={cards.name}>{line.name}</Text>
+        {!!detail && <Text style={cards.sub}>{detail}</Text>}
+      </View>
+      {round('remove', `Remove one ${line.name} ${line.label}`, () => change(line, line.count - 1))}
+      <Count line={line} onChange={(next) => change(line, next)} />
+      {round('add', `Add one ${line.name} ${line.label}`, () => change(line, line.count + 1))}
+    </Animated.View>
+  );
+
+  /** What is under the name of a line that is not in a group box. */
+  const detailOf = (line: CartLine) => {
+    if (!line.pool) return `${line.label} · ${formatPeso(amountOf(line))}`;
+    return `${howText(bestPrice(line.pool.deals, line.count).used)} = ${formatPeso(amountOf(line))}`;
+  };
+
+  /**
+   * The checkout list by category: a heading, then one box for each price group
+   * and one for the other items. `headings` says which children stay on top.
+   */
+  function checkoutList() {
+    const ownCategory = (line: CartLine) => units.find((u) => u.productId === line.productId)?.category || 'Other';
+    // A group whose items are in different categories still has one box, under the first one.
+    const categoryOf = (line: CartLine) =>
+      ownCategory(line.pool?.name ? cart!.find((other) => other.pool?.id === line.pool!.id)! : line);
+    const inBox = (line: CartLine) => !!line.pool?.name;
+    const children: ReactElement[] = [];
+    const headings: number[] = [];
+    for (const name of [...new Set(cart!.map(categoryOf))]) {
+      const mine = cart!.filter((line) => categoryOf(line) === name);
+      headings.push(children.length);
+      children.push(
+        <Text key={`heading ${name}`} style={styles.category}>
+          {name}
+        </Text>,
+      );
+      for (const pool of priced.pools.filter((p) => p.name && mine.some((line) => line.pool?.id === p.id))) {
+        const pieces = `${pool.pieces} ${pool.pieces === 1 ? 'piece' : 'pieces'}`;
+        children.push(
+          <View key={`group ${pool.id}`} style={cards.card}>
+            <View style={[cards.row, styles.groupHead]}>
+              <View style={cards.grow}>
+                <Text style={cards.name}>{pool.name === name ? pieces : `${pool.name}, ${pieces}`}</Text>
+                <Text style={cards.sub}>{pool.how}</Text>
+              </View>
+              <Text style={cards.name}>{formatPeso(pool.total)}</Text>
+            </View>
+            {pool.keys.map((key) => {
+              const line = cart!.find((l) => l.key === key)!;
+              return lineRow(line, null, styles.groupRow);
+            })}
+          </View>,
+        );
+      }
+      const rest = mine.filter((line) => !inBox(line));
+      if (rest.length) {
+        children.push(
+          <View key={`items ${name}`} style={cards.card}>
+            {rest.map((line, index) => lineRow(line, detailOf(line), index > 0 ? cards.divide : undefined))}
+          </View>,
+        );
+      }
+    }
+    return { children, headings };
+  }
+  const list = checkout ? checkoutList() : null;
 
   return (
     <View style={styles.screen}>
@@ -390,7 +467,7 @@ export function SellScreen({ store, focusKey, onServices }: { store: Store; focu
             tile(
               line.key,
               line.name,
-              `${line.label} · ${formatPeso(line.priceCentavos * line.count)}`,
+              `${line.label} · ${formatPeso(amountOf(line))}`,
               () => change(line, line.count + 1),
               line.count,
               () => change(line, line.count - 1),
@@ -435,23 +512,13 @@ export function SellScreen({ store, focusKey, onServices }: { store: Store; focu
         </Press>
       </View>
 
-      {checkout && (
-        <Drawer title="Check the items" onClose={() => setCheckout(false)}>
-          <View style={cards.card}>
-            {cart.map((line, index) => (
-              <Animated.View key={line.key} exiting={FadeOut.duration(120)} style={[cards.row, index > 0 && cards.divide]}>
-                <View style={cards.grow}>
-                  <Text style={cards.name}>{line.name}</Text>
-                  <Text style={cards.sub}>
-                    {line.label} · {formatPeso(line.priceCentavos * line.count)}
-                  </Text>
-                </View>
-                {round('remove', `Remove one ${line.name} ${line.label}`, () => change(line, line.count - 1))}
-                <Count line={line} onChange={(next) => change(line, next)} />
-                {round('add', `Add one ${line.name} ${line.label}`, () => change(line, line.count + 1))}
-              </Animated.View>
-            ))}
-          </View>
+      {list && (
+        <Drawer
+          title="Check the items"
+          onClose={() => setCheckout(false)}
+          sticky={list.headings}
+          footer={
+            <>
           <View style={styles.sum}>
             <Text style={cards.sub}>Total</Text>
             <Text style={cards.money}>{formatPeso(cartTotal(cart))}</Text>
@@ -482,10 +549,18 @@ export function SellScreen({ store, focusKey, onServices }: { store: Store; focu
               <Text style={styles.payText}>Utang</Text>
             </Press>
           </View>
-          <BigButton plain label="Add more" onPress={() => setCheckout(false)} />
+          <View style={styles.pay}>
+            <Press accessibilityRole="button" style={styles.payButton} onPress={() => setCheckout(false)}>
+              <Text style={styles.payText}>Add more</Text>
+            </Press>
+          </View>
           <Press accessibilityRole="button" style={styles.action} onPress={clear}>
             <Text style={styles.clearAll}>Clear all</Text>
           </Press>
+            </>
+          }
+        >
+          {list.children}
         </Drawer>
       )}
 
@@ -592,6 +667,9 @@ const styles = StyleSheet.create({
   checkout: { flex: 1, minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.l, backgroundColor: colors.green, borderRadius: radius.s },
   checkoutText: { color: colors.paper, fontSize: text.body, fontWeight: 'bold' },
   checkoutTotal: { color: colors.paper, fontSize: 22, fontWeight: '800', ...digits },
+  category: { fontSize: 12, fontWeight: 'bold', color: colors.muted, paddingVertical: space.xs, backgroundColor: colors.background },
+  groupHead: { backgroundColor: colors.tint },
+  groupRow: { minHeight: 52, paddingVertical: space.xs },
   sum: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   pay: { flexDirection: 'row', gap: space.s },
   payButton: { flex: 1, minHeight: height.other, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.tint, borderRadius: radius.s },

@@ -150,3 +150,107 @@ test('fills the barcode from the camera, after two matching reads', async () => 
   expect(screen.getByDisplayValue('4006381333931')).toBeTruthy();
   expect(screen.queryByText('Close')).toBeNull();
 });
+
+test('a candy gets "3 for ₱5" in a new group, then a second candy joins it', async () => {
+  const first = await render(<ProductEditor store={store} onDone={done} />);
+  await type('Name', 'Mint candy');
+  await type('Total amount paid', '50');
+  await type('For how many pieces', '50');
+  await type('Price', '2');
+  await fireEvent.press(screen.getByLabelText('Price group (these count together): None'));
+  await fireEvent.press(screen.getByText('New group'));
+  await type('Group name', 'Candy');
+  await fireEvent.press(screen.getByText('+ Add a deal (so many for one price)'));
+  await type('How many pieces', '3');
+  await type('Price for that many', '5');
+  expect(screen.getByText('2 × 3 for ₱5 + 1 × ₱2')).toBeTruthy();
+  await fireEvent.press(screen.getByText('Save'));
+  await waitFor(() => expect(done).toHaveBeenCalledTimes(1));
+  expect(await store.listPriceGroups()).toMatchObject([{ name: 'Candy', products: 1, deals: [[1, 200], [3, 500]] }]);
+  await first.unmount();
+
+  await render(<ProductEditor store={store} onDone={done} />);
+  await type('Name', 'Fruit candy');
+  await type('Total amount paid', '50');
+  await type('For how many pieces', '50');
+  await fireEvent.press(screen.getByLabelText('Price group (these count together): None'));
+  await fireEvent.press(await screen.findByText('Candy'));
+  expect(screen.getByDisplayValue('2')).toBeTruthy();
+  expect(screen.getByDisplayValue('5')).toBeTruthy();
+  expect(screen.getByText(/Shared by 1 product\./)).toBeTruthy();
+  await fireEvent.press(screen.getByText('Save'));
+  await waitFor(() => expect(done).toHaveBeenCalledTimes(2));
+  expect((await store.listPriceGroups())[0].products).toBe(2);
+});
+
+test('a half-filled deal is not saved, and removing the deals takes them away', async () => {
+  const productId = await store.addProduct({
+    name: 'Coke',
+    category: 'Drinks',
+    baseUnit: 'piece',
+    lowStockQty: 0,
+    units: [{ label: 'piece', baseQty: 1, priceCentavos: 2000 }],
+    pricing: { name: '', deals: [[1, 2000], [6, 11000]] },
+  });
+  await render(<ProductEditor store={store} productId={productId} onDone={done} />);
+  expect(await screen.findByDisplayValue('110')).toBeTruthy();
+  await type('Price for that many', '');
+  await fireEvent.press(screen.getByText('Save'));
+  expect(await screen.findByText(/For each deal/)).toBeTruthy();
+  expect(done).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByText('Remove deal'));
+  await fireEvent.press(screen.getByText('Save'));
+  await waitFor(() => expect(done).toHaveBeenCalled());
+  expect((await store.getProduct(productId)).group).toBeNull();
+  expect((await store.listSellUnits())[0].pool).toBeUndefined();
+});
+
+const candy = (name: string) => ({
+  name,
+  category: 'Candy',
+  baseUnit: 'piece' as const,
+  lowStockQty: 0,
+  units: [{ label: 'piece', baseQty: 1, priceCentavos: 200 }],
+  opening: { qty: 10, paidCentavos: 1800 },
+  pricing: { name: 'Candy', deals: [[1, 200], [3, 500]] as [number, number][] },
+});
+
+test('warns when a deal is below cost', async () => {
+  const productId = await store.addProduct(candy('Mint'));
+  await render(<ProductEditor store={store} productId={productId} onDone={done} />);
+  await screen.findByDisplayValue('5');
+  // Each costs ₱1.80, so 3 for ₱5 loses money.
+  expect(screen.getByText('Below cost!')).toBeTruthy();
+  await type('Price for that many', '6');
+  expect(screen.queryByText('Below cost!')).toBeNull();
+});
+
+test('choosing None takes the group and its deals away', async () => {
+  const productId = await store.addProduct(candy('Mint'));
+  await render(<ProductEditor store={store} productId={productId} onDone={done} />);
+  await screen.findByDisplayValue('5');
+  await fireEvent.press(screen.getByLabelText('Price group (these count together): Candy'));
+  await fireEvent.press(screen.getByText('None'));
+  expect(screen.queryByDisplayValue('5')).toBeNull();
+  await fireEvent.press(screen.getByText('Save'));
+  await waitFor(() => expect(done).toHaveBeenCalled());
+  expect((await store.getProduct(productId)).group).toBeNull();
+});
+
+test('a new group with a name already used joins that group', async () => {
+  await store.addProduct(candy('Mint'));
+  await render(<ProductEditor store={store} onDone={done} />);
+  await type('Name', 'Fruit');
+  await type('Total amount paid', '10');
+  await type('For how many pieces', '10');
+  await type('Price', '2');
+  await fireEvent.press(screen.getByLabelText('Price group (these count together): None'));
+  await fireEvent.press(screen.getByText('New group'));
+  await type('Group name', 'candy');
+  await fireEvent.press(screen.getByText('Save'));
+  expect(await screen.findByText(/already a group called Candy/)).toBeTruthy();
+  expect(done).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByText('Save'));
+  await waitFor(() => expect(done).toHaveBeenCalled());
+  expect(await store.listPriceGroups()).toMatchObject([{ name: 'Candy', products: 2 }]);
+});

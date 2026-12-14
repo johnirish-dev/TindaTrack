@@ -5,6 +5,7 @@ import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 
 import type { Store } from '../../src/db/store';
 import { useStore } from '../../src/db/StoreProvider';
+import { dealText, readDeals } from '../../src/logic/deals';
 import { formatPeso } from '../../src/logic/money';
 import { formatStock } from '../../src/logic/quantity';
 import { cards } from '../../src/ui/cards';
@@ -114,7 +115,11 @@ export default function Paninda() {
             </View>
             <View style={cards.right}>
               <Text style={cards.name}>
-                {item.priceCentavos == null ? 'No price' : formatPeso(item.priceCentavos)}
+                {item.deals
+                  ? dealText(readDeals(item.deals))
+                  : item.priceCentavos == null
+                    ? 'No price'
+                    : formatPeso(item.priceCentavos)}
               </Text>
               {item.baseUnit === 'gram' && !!item.unitLabel && <Text style={cards.sub}>per {item.unitLabel}</Text>}
               <Pressable

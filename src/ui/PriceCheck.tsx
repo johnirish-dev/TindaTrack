@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import type { Store } from '../db/store';
+import { dealText } from '../logic/deals';
 import { formatPeso } from '../logic/money';
 import { formatStock } from '../logic/quantity';
 import { BarcodeScanner } from './BarcodeScanner';
@@ -24,10 +25,12 @@ export function PriceCheck({ store, onClose }: { store: Store; onClose: () => vo
       const item: Item = {
         key: code,
         name: product.name,
-        sizes: product.units
-          .filter((unit) => unit.isSale === 1 && unit.priceCentavos !== null)
-          .map((unit) => `${unit.label} ${formatPeso(unit.priceCentavos!)}`)
-          .join(' · '),
+        sizes: [
+          ...product.units
+            .filter((unit) => unit.isSale === 1 && unit.priceCentavos !== null)
+            .map((unit) => `${unit.label} ${formatPeso(unit.priceCentavos!)}`),
+          ...(product.group?.deals.filter(([count]) => count > 1).map((deal) => dealText([deal])) ?? []),
+        ].join(' · '),
         stock: stock < 0 ? 'Please count' : stock === 0 ? 'Out of stock' : `${formatStock(stock, product.baseUnit)} left`,
         short: stock <= 0,
       };

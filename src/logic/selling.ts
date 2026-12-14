@@ -1,3 +1,4 @@
+import type { Pool } from './deals';
 import { assertWhole, divideRounded, formatPeso } from './money';
 
 /**
@@ -5,7 +6,13 @@ import { assertWhole, divideRounded, formatPeso } from './money';
  * pieces, or grams for loose goods. A box of noodles is { baseQty: 12 };
  * "₱5 oil" is { baseQty: 30, priceCentavos: 500 }.
  */
-export type SellOption = { label: string; baseQty: number; priceCentavos: number };
+export type SellOption = {
+  label: string;
+  baseQty: number;
+  priceCentavos: number;
+  /** Set on a single piece that has deals: it is priced with the others of its group. */
+  pool?: Pool;
+};
 
 export type Line = { label: string; count: number; baseQty: number; totalCentavos: number };
 

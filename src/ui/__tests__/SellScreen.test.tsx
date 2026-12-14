@@ -202,3 +202,83 @@ test('pressing Exact twice at once saves one sale, and the next scan starts fres
   expect(screen.queryByText('Change ₱0')).toBeNull();
   expect(screen.getByLabelText('Total ₱9')).toBeTruthy();
 });
+
+test('mixed candies are priced together, under their category, in one box', async () => {
+  const add = (name: string, pricing: { groupId?: string; name: string; deals: [number, number][] }) =>
+    store.addProduct({
+      name,
+      category: 'Candy',
+      baseUnit: 'piece',
+      lowStockQty: 0,
+      units: [{ label: 'piece', baseQty: 1, priceCentavos: 200, quickButton: true }],
+      pricing,
+    });
+  const deals: [number, number][] = [
+    [1, 200],
+    [3, 500],
+  ];
+  await add('Mint', { name: 'Candy', deals });
+  await add('Fruit', { groupId: (await store.listPriceGroups())[0].id, name: 'Candy', deals });
+  await open();
+  expect(screen.getAllByText('₱2 · 3 for ₱5')).toHaveLength(2);
+  for (let i = 0; i < 4; i++) await fireEvent.press(screen.getByLabelText(i ? 'More Mint piece' : 'Add Mint'));
+  for (let i = 0; i < 3; i++) await fireEvent.press(screen.getByLabelText(i ? 'More Fruit piece' : 'Add Fruit'));
+  expect(screen.getByLabelText('Total ₱12')).toBeTruthy();
+  await checkout();
+  expect(screen.getByText('7 pieces')).toBeTruthy();
+  expect(screen.getByText('2 × 3 for ₱5 + 1 × ₱2')).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText('Remove one Fruit piece'));
+  expect(screen.getByText('6 pieces')).toBeTruthy();
+  expect(screen.getByText('2 × 3 for ₱5')).toBeTruthy();
+  await fireEvent.press(screen.getByText('Exact cash'));
+  expect(await screen.findByText(/Sale of ₱10 saved/)).toBeTruthy();
+  const [sale] = await store.recentSales();
+  const lines = await store.saleLines(sale.id);
+  expect(lines.reduce((sum, line) => sum + line.totalCentavos, 0)).toBe(1000);
+});
+
+const DEALS: [number, number][] = [
+  [1, 200],
+  [3, 500],
+];
+
+test('a group candy with a pack size keeps its deal after choosing the size', async () => {
+  await store.addProduct({
+    name: 'Mint',
+    category: 'Candy',
+    baseUnit: 'piece',
+    lowStockQty: 0,
+    units: [
+      { label: 'piece', baseQty: 1, priceCentavos: 200 },
+      { label: 'pack', baseQty: 50, priceCentavos: 8000 },
+    ],
+    pricing: { name: 'Candy', deals: DEALS },
+  });
+  await open();
+  await fireEvent.changeText(screen.getByPlaceholderText('Search'), 'Mint');
+  await fireEvent.press(screen.getByText('Mint'));
+  await fireEvent.press(screen.getByText('piece · ₱2'));
+  await fireEvent.press(screen.getByLabelText('More Mint piece'));
+  await fireEvent.press(screen.getByLabelText('More Mint piece'));
+  expect(screen.getByLabelText('Total ₱5')).toBeTruthy();
+});
+
+test('a group spread over two categories has one box', async () => {
+  const add = (name: string, category: string, groupId?: string) =>
+    store.addProduct({
+      name,
+      category,
+      baseUnit: 'piece',
+      lowStockQty: 0,
+      units: [{ label: 'piece', baseQty: 1, priceCentavos: 200, quickButton: true }],
+      pricing: { groupId, name: 'Sweets', deals: DEALS },
+    });
+  await add('Mint', 'Candy');
+  await add('Biscuit', 'Food', (await store.listPriceGroups())[0].id);
+  await open();
+  await fireEvent.press(screen.getByLabelText('Add Mint'));
+  await fireEvent.press(screen.getByLabelText('Add Biscuit'));
+  await checkout();
+  expect(screen.getAllByText('Sweets, 2 pieces')).toHaveLength(1);
+  expect(screen.getAllByLabelText('Remove one Biscuit piece')).toHaveLength(1);
+});
