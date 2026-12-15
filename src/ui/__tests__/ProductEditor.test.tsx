@@ -160,7 +160,7 @@ test('a candy gets "3 for ₱5" in a new group, then a second candy joins it', a
   await fireEvent.press(screen.getByLabelText('Price group (these count together): None'));
   await fireEvent.press(screen.getByText('New group'));
   await type('Group name', 'Candy');
-  await fireEvent.press(screen.getByText('+ Add a deal (so many for one price)'));
+  await fireEvent.press(screen.getByText('+ So many for one price'));
   await type('How many pieces', '3');
   await type('Price for that many', '5');
   expect(screen.getByText('2 × 3 for ₱5 + 1 × ₱2')).toBeTruthy();
@@ -253,4 +253,24 @@ test('a new group with a name already used joins that group', async () => {
   await fireEvent.press(screen.getByText('Save'));
   await waitFor(() => expect(done).toHaveBeenCalled());
   expect(await store.listPriceGroups()).toMatchObject([{ name: 'Candy', products: 2 }]);
+});
+
+test('another way of selling gets its own price and cost, and stops the count', async () => {
+  await render(<ProductEditor store={store} onDone={done} />);
+  await type('Name', 'Hotdog');
+  await type('Total amount paid', '100');
+  await type('For how many pieces', '20');
+  await type('Price', '8');
+  await fireEvent.press(screen.getByText('+ Sold another way'));
+  await type('Sold by (such as kilo, tali, glass)', 'kilo');
+  await type('Price for 1', '180');
+  await type('Your cost for 1 (optional)', '200');
+  expect(screen.getByText('Below cost!')).toBeTruthy();
+  await type('Your cost for 1 (optional)', '150');
+  await fireEvent.press(screen.getByText('Any amount (0.5, 3/4)'));
+  expect(screen.queryByLabelText('Stock now (pieces)')).toBeNull();
+  await fireEvent.press(screen.getByText('Save'));
+  await waitFor(() => expect(done).toHaveBeenCalled());
+  expect((await store.listProducts())[0]).toMatchObject({ tracking: 'check', priceCentavos: 800 });
+  expect((await store.listSellUnits()).find((u) => u.way)).toMatchObject({ way: 'kilo', priceCentavos: 18000, anyAmount: true });
 });

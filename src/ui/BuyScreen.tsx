@@ -13,6 +13,7 @@ import { parseQty, pesoText, qtyText } from '../logic/productForm';
 import { formatStock } from '../logic/quantity';
 import { costOf, stillNeeded } from '../logic/shopping';
 import { BarcodeScanner } from './BarcodeScanner';
+import { markText } from './sellingText';
 import { cards } from './cards';
 import { Label } from './Label';
 import { PriceSuggestions } from './PriceSuggestions';
@@ -35,11 +36,13 @@ type Got = {
   count: string;
   paid: string;
 };
-type Trip = { budget: string; lines: Got[] };
+/** An item that is only checked: what was paid, and how much if it is known. */
+type Checked = { productId: string; name: string; baseUnit: 'piece' | 'gram'; paid: string; amount: string };
+type Trip = { budget: string; lines: Got[]; marked: Checked[] };
 /** `always` makes a changed pack size the usual one from now on. */
 type Confirming = { productId: string; count: number; per: string; paid: string; typed: boolean; always?: boolean };
 
-const EMPTY: Trip = { budget: '', lines: [] };
+const EMPTY: Trip = { budget: '', lines: [], marked: [] };
 
 function readTrip(text: string | undefined): Trip {
   try {
@@ -47,7 +50,10 @@ function readTrip(text: string | undefined): Trip {
     const lines = (Array.isArray(saved.lines) ? (saved.lines as Got[]) : []).filter(
       (line) => line && typeof line.productId === 'string' && Number.isSafeInteger(line.packQty),
     );
-    return { budget: typeof saved.budget === 'string' ? saved.budget : '', lines };
+    const marked = (Array.isArray(saved.marked) ? (saved.marked as Checked[]) : []).filter(
+      (entry) => entry && typeof entry.productId === 'string' && typeof entry.paid === 'string' && typeof entry.amount === 'string',
+    );
+    return { budget: typeof saved.budget === 'string' ? saved.budget : '', lines, marked };
   } catch {
     return EMPTY;
   }
@@ -79,6 +85,7 @@ export function BuyScreen({ store, onDone }: { store: Store; onDone: () => void 
   const [newCode, setNewCode] = useState<string | null>(null);
   const [history, setHistory] = useState(false);
   const [saved, setSaved] = useState<{ total: number; productIds: string[] } | null>(null);
+  const [marking, setMarking] = useState<Checked | null>(null);
   const current = useRef<Trip>(EMPTY);
   const saving = useRef(false);
 
@@ -96,7 +103,11 @@ export function BuyScreen({ store, onDone }: { store: Store; onDone: () => void 
     (async () => {
       const live = new Set((await read()).map((p) => p.id));
       const found = readTrip(await store.getSetting(RESTOCK_DRAFT));
-      current.current = { ...found, lines: found.lines.filter((line) => live.has(line.productId)) };
+      current.current = {
+        ...found,
+        lines: found.lines.filter((line) => live.has(line.productId)),
+        marked: found.marked.filter((entry) => live.has(entry.productId)),
+      };
       setTrip(current.current);
       setMoney(current.current.budget);
       setAsking(!current.current.budget);
@@ -118,7 +129,7 @@ export function BuyScreen({ store, onDone }: { store: Store; onDone: () => void 
       const lines = current.current.lines;
       const { noCost } = await store.suggestShopping(budget, {
         productIds: lines.map((line) => line.productId),
-        spentCentavos: lines.reduce((sum, line) => sum + (parsePeso(line.paid) ?? 0), 0),
+        spentCentavos: [...lines, ...current.current.marked].reduce((sum, line) => sum + (parsePeso(line.paid) ?? 0), 0),
       });
       await read();
       keep({ ...current.current, budget: money.trim() });
@@ -132,6 +143,19 @@ export function BuyScreen({ store, onDone }: { store: Store; onDone: () => void 
   function open(productId: string, all = products) {
     const product = all.find((p) => p.id === productId);
     if (!product) return;
+    if (product.tracking === 'check') {
+      const done = current.current.marked.find((entry) => entry.productId === productId);
+      const usual = product.usualQty;
+      setPicking(false);
+      setMessage('');
+      return setMarking({
+        productId,
+        name: product.name,
+        baseUnit: product.baseUnit,
+        paid: done?.paid ?? '',
+        amount: done?.amount ?? (usual ? qtyText(usual, product.baseUnit) : ''),
+      });
+    }
     const got = current.current.lines.find((line) => line.productId === productId);
     const item = items.find((i) => i.productId === productId);
     const usual = product.pack?.packQty ?? product.usualQty ?? (product.baseUnit === 'gram' ? 1000 : 1);
@@ -159,6 +183,15 @@ export function BuyScreen({ store, onDone }: { store: Store; onDone: () => void 
       return next;
     });
     setMessage('');
+  }
+
+  const dropMarked = (productId: string) => current.current.marked.filter((entry) => entry.productId !== productId);
+
+  function confirmMarked(entry: Checked) {
+    if (entry.paid.trim() && !parsePeso(entry.paid)) return setMessage('The total paid is not valid');
+    if (entry.amount.trim() && !parseQty(entry.amount, entry.baseUnit)) return setMessage('The amount is not valid');
+    keep({ ...current.current, marked: [...dropMarked(entry.productId), entry] });
+    setMarking(null);
   }
 
   function confirmBought(product: Product, now: Confirming) {
@@ -210,10 +243,19 @@ export function BuyScreen({ store, onDone }: { store: Store; onDone: () => void 
           paidCentavos: paid,
         };
       });
-      await store.recordRestock({ place: 'Not stated', lines, clearSetting: RESTOCK_DRAFT });
+      // With the amount and the price known, the cost is updated; otherwise the item is only unmarked.
+      const cleared: string[] = [];
+      for (const entry of current.current.marked) {
+        const qty = parseQty(entry.amount, entry.baseUnit);
+        const paid = parsePeso(entry.paid);
+        if (!qty || !paid) cleared.push(entry.productId);
+        else lines.push({ productId: entry.productId, label: ONE_OFF, count: 1, packQty: qty, packCostCentavos: paid, paidCentavos: paid });
+      }
+      const total = [...current.current.lines, ...current.current.marked].reduce((sum, line) => sum + (parsePeso(line.paid) ?? 0), 0);
+      await store.recordRestock({ place: 'Not stated', lines, cleared, clearSetting: RESTOCK_DRAFT });
       current.current = EMPTY;
       setTrip(EMPTY);
-      setSaved({ total: lines.reduce((sum, line) => sum + line.paidCentavos, 0), productIds: lines.map((l) => l.productId) });
+      setSaved({ total, productIds: lines.map((l) => l.productId) });
     } catch (error) {
       say(error);
     } finally {
@@ -224,7 +266,7 @@ export function BuyScreen({ store, onDone }: { store: Store; onDone: () => void 
   if (saved) {
     return (
       <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.title}>Added to your stock · {formatPeso(saved.total)}</Text>
+        <Text style={styles.title}>{saved.productIds.length ? 'Added to your stock' : 'Bought'} · {formatPeso(saved.total)}</Text>
         <PriceSuggestions store={store} productIds={saved.productIds} />
         <BigButton label="Done" onPress={onDone} />
       </ScrollView>
@@ -262,9 +304,13 @@ export function BuyScreen({ store, onDone }: { store: Store; onDone: () => void 
   }
 
   const got = new Map(trip.lines.map((line) => [line.productId, line]));
-  const listed = items.filter((item) => stillNeeded(item) > 0 || got.has(item.productId));
+  const checked = new Set(products.filter((p) => p.tracking === 'check').map((p) => p.id));
+  const listed = items.filter((item) => !checked.has(item.productId) && (stillNeeded(item) > 0 || got.has(item.productId)));
+  const bought = new Map(trip.marked.map((entry) => [entry.productId, entry]));
+  /** What the family marked as low or out, and what was already bought of those. */
+  const marked = products.filter((p) => !p.source && checked.has(p.id) && (p.mark === 'low' || p.mark === 'out' || bought.has(p.id)));
   const extra = trip.lines.filter((line) => !listed.some((item) => item.productId === line.productId));
-  const spent = trip.lines.reduce((sum, line) => sum + (parsePeso(line.paid) ?? 0), 0);
+  const spent = [...trip.lines, ...trip.marked].reduce((sum, line) => sum + (parsePeso(line.paid) ?? 0), 0);
   const left = (parsePeso(trip.budget) ?? 0) - spent;
 
   const row = (productId: string, name: string, line: string, done: boolean, index: number) => (
@@ -326,7 +372,22 @@ export function BuyScreen({ store, onDone }: { store: Store; onDone: () => void 
           </Pressable>
         </View>
         {!!message && !confirming && <Text style={cards.tag}>{message}</Text>}
-        {rows.length ? <View style={cards.card}>{rows}</View> : <Text style={cards.sub}>Nothing needs buying within this budget.</Text>}
+        {marked.length > 0 && (
+          <>
+            <Text style={cards.sub}>Marked by the family</Text>
+            <View style={cards.card}>
+              {marked.map((p, index) => {
+                const entry = bought.get(p.id);
+                const paid = entry && parsePeso(entry.paid);
+                const line = entry ? `Bought${paid ? ` · paid ${formatPeso(paid)}` : ''}` : markText(p.mark);
+                return row(p.id, p.name, line, !!entry, index);
+              })}
+            </View>
+            {rows.length > 0 && <Text style={cards.sub}>Suggested</Text>}
+          </>
+        )}
+        {rows.length > 0 && <View style={cards.card}>{rows}</View>}
+        {!rows.length && !marked.length && <Text style={cards.sub}>Nothing needs buying within this budget.</Text>}
         <BigButton
           plain
           label="Add other item"
@@ -349,7 +410,7 @@ export function BuyScreen({ store, onDone }: { store: Store; onDone: () => void 
             <BigButton label="Scan" onPress={() => setCamera(true)} />
           </View>
           <View style={cards.grow}>
-            <BigButton plain label="Finish" disabled={!trip.lines.length} onPress={finish} />
+            <BigButton plain label="Finish" disabled={!trip.lines.length && !trip.marked.length} onPress={finish} />
           </View>
         </View>
       </View>
@@ -434,6 +495,41 @@ export function BuyScreen({ store, onDone }: { store: Store; onDone: () => void 
             />
           )}
           <BigButton plain label="Cancel" onPress={() => setConfirming(null)} />
+        </Drawer>
+      )}
+
+      {marking && (
+        <Drawer title={marking.name} onClose={() => setMarking(null)}>
+          <Label text="Total paid, if you know it" />
+          <TextInput
+            accessibilityLabel="Total paid, if you know it"
+            style={cards.field}
+            value={marking.paid}
+            keyboardType="decimal-pad"
+            onChangeText={(paid) => setMarking({ ...marking, paid })}
+          />
+          <Label text={`How much did you buy, in ${marking.baseUnit === 'gram' ? 'kilos' : 'pieces'}? (only for the cost)`} />
+          <TextInput
+            accessibilityLabel="How much did you buy"
+            style={cards.field}
+            value={marking.amount}
+            keyboardType="decimal-pad"
+            selectTextOnFocus
+            onChangeText={(amount) => setMarking({ ...marking, amount })}
+          />
+          {!!message && <Text style={cards.tag}>{message}</Text>}
+          <BigButton label="Bought" onPress={() => confirmMarked(marking)} />
+          {bought.has(marking.productId) && (
+            <BigButton
+              plain
+              label="I did not buy this"
+              onPress={() => {
+                keep({ ...current.current, marked: dropMarked(marking.productId) });
+                setMarking(null);
+              }}
+            />
+          )}
+          <BigButton plain label="Cancel" onPress={() => setMarking(null)} />
         </Drawer>
       )}
 

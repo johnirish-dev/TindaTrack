@@ -7,6 +7,7 @@ import { dealText } from '../logic/deals';
 import { formatPeso } from '../logic/money';
 import { formatStock } from '../logic/quantity';
 import { BarcodeScanner } from './BarcodeScanner';
+import { markText } from './sellingText';
 import { Text } from './Text';
 import { colors, radius } from './theme';
 
@@ -28,11 +29,14 @@ export function PriceCheck({ store, onClose }: { store: Store; onClose: () => vo
         sizes: [
           ...product.units
             .filter((unit) => unit.isSale === 1 && unit.priceCentavos !== null)
-            .map((unit) => `${unit.label} ${formatPeso(unit.priceCentavos!)}`),
+            .map((unit) => (unit.separate ? `${formatPeso(unit.priceCentavos!)} a ${unit.label}` : `${unit.label} ${formatPeso(unit.priceCentavos!)}`)),
           ...(product.group?.deals.filter(([count]) => count > 1).map((deal) => dealText([deal])) ?? []),
         ].join(' · '),
-        stock: stock < 0 ? 'Please count' : stock === 0 ? 'Out of stock' : `${formatStock(stock, product.baseUnit)} left`,
-        short: stock <= 0,
+        stock:
+          product.tracking === 'check'
+            ? markText(product.mark)
+            : stock < 0 ? 'Please count' : stock === 0 ? 'Out of stock' : `${formatStock(stock, product.baseUnit)} left`,
+        short: product.tracking === 'check' ? product.mark === 'low' || product.mark === 'out' : stock <= 0,
       };
       setNote(item.name);
       setItems((before) => [item, ...before]);

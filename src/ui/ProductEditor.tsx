@@ -9,6 +9,7 @@ import { isBelowCost, PROFIT_PERCENTS, suggestedPrice } from '../logic/pricing';
 import {
   emptyForm,
   emptySize,
+  emptyWay,
   oddAmount,
   parseQty,
   pesoText,
@@ -19,6 +20,7 @@ import {
   type BaseUnit,
   type ProductForm,
   type SizeRow,
+  type WayRow,
 } from '../logic/productForm';
 import { BarcodeScanner } from './BarcodeScanner';
 import { confirm } from './confirm';
@@ -59,7 +61,18 @@ function formOf(saved: Saved): ProductForm {
     deals: dealRows(saved.group?.deals ?? []),
     ownGroupId: saved.group && !saved.group.name ? saved.group.id : undefined,
     hadPricing: !!saved.group,
-    sizes: saved.units.map((unit) => ({
+    check: saved.tracking === 'check',
+    hadCheck: saved.tracking === 'check',
+    ways: saved.units
+      .filter((unit) => unit.separate)
+      .map((unit) => ({
+        id: unit.id,
+        name: unit.label,
+        price: unit.priceCentavos === null ? '' : pesoText(unit.priceCentavos),
+        cost: unit.costCentavos === null ? '' : pesoText(unit.costCentavos),
+        anyAmount: unit.anyAmount === 1,
+      })),
+    sizes: saved.units.filter((unit) => !unit.separate).map((unit) => ({
       id: unit.id,
       label: unit.label,
       qty: qtyText(unit.baseQty, saved.baseUnit),
@@ -132,7 +145,7 @@ export function ProductEditor({ store, productId, onDone }: Props) {
     if (!productId) return;
     store.outlook().then((all) => {
       const found = all.find((p) => p.id === productId);
-      if (found) setSelling(sellingText(found));
+      if (found && found.tracking !== 'check') setSelling(sellingText(found));
     }, say);
   }, [store, productId]);
 
@@ -188,6 +201,12 @@ export function ProductEditor({ store, productId, onDone }: Props) {
     });
   }
 
+  const changeWay = (index: number, part: Partial<WayRow>) =>
+    change({ ways: form.ways.map((way, i) => (i === index ? { ...way, ...part } : way)) });
+  // Another way takes an unknown amount of stock, so no number is kept.
+  const hasWays = form.ways.some((way) => way.name.trim() || way.price.trim());
+  const check = form.check || hasWays;
+
   const changeDeal = (index: number, part: Partial<ProductForm['deals'][number]>) =>
     change({ deals: form.deals.map((deal, i) => (i === index ? { ...deal, ...part } : deal)) });
 
@@ -218,7 +237,8 @@ export function ProductEditor({ store, productId, onDone }: Props) {
         setBusy(false);
         return setMessage(`There is already a group called ${taken.name}. It is now chosen: check its prices, then Save.`);
       }
-      const product = toProduct(form!.source ? { ...form!, paid: '', paidFor: '' } : form!);
+      const typed = check ? { ...form!, stock: '' } : form!;
+      const product = toProduct(form!.source ? { ...typed, paid: '', paidFor: '' } : typed);
       // Without a cost there is no profit figure, so a new product needs one.
       if (!productId && !form!.source && !typedCost(form!)) throw new Error('Enter the cost: amount paid and for how many');
       const question = oddAmount(product);
@@ -366,9 +386,9 @@ export function ProductEditor({ store, productId, onDone }: Props) {
       </View>
       <Text style={styles.note}>No price = used for buying only (such as a sack or box).</Text>
 
+      <Text style={styles.heading}>More prices</Text>
       {!loose && (
         <>
-          <Text style={styles.heading}>Deals</Text>
           <Select
             label="Price group (these count together)"
             value={form.group}
@@ -387,7 +407,10 @@ export function ProductEditor({ store, productId, onDone }: Props) {
               Shared by {shared} {shared === 1 ? 'product' : 'products'}. A change to its prices changes all of them.
             </Text>
           )}
-          {form.deals.map((deal, index) => (
+        </>
+      )}
+      {!loose &&
+          form.deals.map((deal, index) => (
             <View key={index} style={styles.card}>
               <Field label="How many pieces" required value={deal.count} onChange={(count) => changeDeal(index, { count })} keyboard="number-pad" />
               <Field label="Price for that many" required value={deal.price} onChange={(price) => changeDeal(index, { price })} keyboard="decimal-pad" />
@@ -395,9 +418,26 @@ export function ProductEditor({ store, productId, onDone }: Props) {
               <Choice label="Remove deal" onPress={() => change({ deals: form.deals.filter((_, i) => i !== index) })} />
             </View>
           ))}
-          <View style={styles.row}>
-            <Choice label="+ Add a deal (so many for one price)" onPress={() => change({ deals: [...form.deals, { count: '', price: '' }] })} />
+      {form.ways.map((way, index) => {
+        const price = parsePeso(way.price);
+        const paid = parsePeso(way.cost);
+        return (
+          <View key={way.id ?? index} style={styles.card}>
+            <Field label="Sold by (such as kilo, tali, glass)" required value={way.name} onChange={(name) => changeWay(index, { name })} />
+            <Field label="Price for 1" required value={way.price} onChange={(price) => changeWay(index, { price })} keyboard="decimal-pad" />
+            <Field label="Your cost for 1 (optional)" value={way.cost} onChange={(cost) => changeWay(index, { cost })} keyboard="decimal-pad" />
+            {!!price && !!paid && price < paid && <Text style={styles.warning}>Below cost!</Text>}
+            <Choice label="Any amount (0.5, 3/4)" chosen={way.anyAmount} onPress={() => changeWay(index, { anyAmount: !way.anyAmount })} />
+            <Choice label="Remove this way" onPress={() => change({ ways: form.ways.filter((_, i) => i !== index) })} />
           </View>
+        );
+      })}
+      <View style={styles.row}>
+        {!loose && <Choice label="+ So many for one price" onPress={() => change({ deals: [...form.deals, { count: '', price: '' }] })} />}
+        <Choice label="+ Sold another way" onPress={() => change({ ways: [...form.ways, emptyWay()] })} />
+      </View>
+      {!loose && (
+        <>
           {table().length > 0 && (
             <>
               <Text style={cards.sub}>What a customer pays</Text>
@@ -419,7 +459,20 @@ export function ProductEditor({ store, productId, onDone }: Props) {
         </>
       )}
 
-      {!productId && (
+      <Text style={styles.heading}>Keeping track</Text>
+      <View style={styles.row}>
+        <Choice label="Automatic" chosen={!check} onPress={() => !hasWays && change({ check: false })} />
+        <Choice label="Just check" chosen={check} onPress={() => change({ check: true })} />
+      </View>
+      <Text style={styles.note}>
+        {hasWays
+          ? 'Sold another way, so no number is kept. Mark it Running low or Out.'
+          : check
+            ? 'No number. Mark it Running low or Out when you see it.'
+            : 'The number goes down with sales and up when you buy.'}
+      </Text>
+
+      {!productId && !check && (
         <Field
           label={loose ? 'Stock now (kilo)' : 'Stock now (pieces)'}
           value={form.stock}
@@ -427,12 +480,14 @@ export function ProductEditor({ store, productId, onDone }: Props) {
           keyboard="decimal-pad"
         />
       )}
-      <Field
-        label={loose ? 'Low stock at (kilo)' : 'Low stock at (pieces)'}
-        value={form.lowStock}
-        onChange={(lowStock) => change({ lowStock })}
-        keyboard="decimal-pad"
-      />
+      {!check && (
+        <Field
+          label={loose ? 'Low stock at (kilo)' : 'Low stock at (pieces)'}
+          value={form.lowStock}
+          onChange={(lowStock) => change({ lowStock })}
+          keyboard="decimal-pad"
+        />
+      )}
 
       {!!message && <Text style={styles.warning}>{message}</Text>}
       <Pressable accessibilityRole="button" style={styles.save} disabled={busy} onPress={save}>

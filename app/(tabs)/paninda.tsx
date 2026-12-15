@@ -8,6 +8,7 @@ import { useStore } from '../../src/db/StoreProvider';
 import { dealText, readDeals } from '../../src/logic/deals';
 import { formatPeso } from '../../src/logic/money';
 import { formatStock } from '../../src/logic/quantity';
+import { markText } from '../../src/ui/sellingText';
 import { cards } from '../../src/ui/cards';
 import { CountDrawer } from '../../src/ui/CountDrawer';
 import { Header, HeaderAction } from '../../src/ui/Header';
@@ -121,16 +122,23 @@ export default function Paninda() {
                     ? 'No price'
                     : formatPeso(item.priceCentavos)}
               </Text>
+              {item.ways.map((way) => (
+                <Text key={way.label} style={cards.sub}>
+                  {formatPeso(way.priceCentavos)} a {way.label}
+                </Text>
+              ))}
               {item.baseUnit === 'gram' && !!item.unitLabel && <Text style={cards.sub}>per {item.unitLabel}</Text>}
               <Pressable
                 accessibilityRole="button"
-                accessibilityHint="Change the count"
+                accessibilityHint="Change the stock"
                 hitSlop={8}
                 style={styles.count}
                 onPress={() => setCounting(item)}
               >
-                <Text style={item.stock <= 0 ? cards.tag : cards.sub}>
-                  {item.stock < 0 ? 'Please count' : item.stock === 0 ? 'Out of stock' : formatStock(item.stock, item.baseUnit)}
+                <Text style={(item.tracking === 'check' ? item.mark === 'low' || item.mark === 'out' : item.stock <= 0) ? cards.tag : cards.sub}>
+                  {item.tracking === 'check'
+                    ? markText(item.mark)
+                    : item.stock < 0 ? 'Please count' : item.stock === 0 ? 'Out of stock' : formatStock(item.stock, item.baseUnit)}
                 </Text>
                 <Ionicons name="create-outline" size={14} color={colors.muted} />
               </Pressable>

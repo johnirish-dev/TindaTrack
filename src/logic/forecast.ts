@@ -7,8 +7,12 @@ export const MIN_HISTORY_DAYS = 7;
 
 export const SOON_DAYS = 3;
 
-/** Needs buying: 3 days or less, or for new items at the low-stock number. */
-export function runningOut(f: Forecast, lowStockQty: number): boolean {
+/**
+ * Needs buying: 3 days or less, or for new items at the low-stock number. An
+ * item that is only checked has no number, so its mark decides.
+ */
+export function runningOut(f: Forecast & { tracking?: string | null; mark?: string | null }, lowStockQty: number): boolean {
+  if (f.tracking === 'check') return f.mark === 'low' || f.mark === 'out';
   if (f.enoughData) return f.daysLeft !== null && f.daysLeft <= SOON_DAYS;
   return lowStockQty > 0 && f.stock <= lowStockQty;
 }

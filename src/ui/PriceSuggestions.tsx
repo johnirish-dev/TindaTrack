@@ -40,7 +40,7 @@ export function PriceSuggestions({ store, productIds }: { store: Store; productI
         const { costKnown, unitCentavos, unitQty } = product.inventory;
         if (!costKnown) continue;
         for (const unit of product.units) {
-          if (unit.isSale !== 1 || unit.priceCentavos === null) continue;
+          if (unit.isSale !== 1 || unit.priceCentavos === null || unit.separate) continue;
           if (!needsNewPrice(unit.priceCentavos, unitCentavos, unitQty, unit.baseQty)) continue;
           found.push({
             unitId: unit.id,

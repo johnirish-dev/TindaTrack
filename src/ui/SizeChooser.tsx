@@ -6,7 +6,7 @@ import type { Store } from '../db/store';
 import type { Kind } from '../logic/cart';
 import { formatPeso, parsePeso } from '../logic/money';
 import { parseQty } from '../logic/productForm';
-import { optionForAmount, optionForQuantity, type SellOption } from '../logic/selling';
+import { ONE, optionForAmount, optionForQuantity, optionForWay, type SellOption } from '../logic/selling';
 import { cards } from './cards';
 import { Press } from './Press';
 import { BigButton, Drawer } from './Sheet';
@@ -18,13 +18,19 @@ export type SellUnit = Awaited<ReturnType<Store['listSellUnits']>>[number];
 type Props = {
   /** Every size of one product that has a price. */
   units: SellUnit[];
+  /** Other ways of selling it, chosen at the top. */
+  ways?: SellUnit[];
   onChoose: (option: SellOption, kind: Kind) => void;
   /** Why the person is being asked, when that is not obvious. */
   note?: string;
   onClose: () => void;
 };
 
-export function SizeChooser({ units, note, onChoose, onClose }: Props) {
+export function SizeChooser({ units, ways = [], note, onChoose, onClose }: Props) {
+  /** '' is the usual way, by its sizes. */
+  const [wayName, setWayName] = useState('');
+  const [amount, setAmount] = useState('');
+  const way = ways.find((unit) => unit.way === wayName);
   const [by, setBy] = useState<'kilos' | 'pesos'>('kilos');
   const [typed, setTyped] = useState('');
   const [message, setMessage] = useState('');
@@ -64,10 +70,86 @@ export function SizeChooser({ units, note, onChoose, onClose }: Props) {
     }
   }
 
+  /** The chosen other way at the typed amount, or for 1 when it has no amounts. */
+  function otherWay(): SellOption {
+    const thousandths = way!.anyAmount ? parseQty(amount, 'gram') : ONE;
+    if (!thousandths) throw new Error('Enter the amount, such as 0.5 or 3/4');
+    return optionForWay({ label: way!.way!, priceCentavos: way!.priceCentavos, anyAmount: !!way!.anyAmount }, thousandths);
+  }
+
+  function addWay() {
+    try {
+      onChoose(otherWay(), 'size');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  let wayPrice = 0;
+  if (way?.anyAmount && amount) {
+    try {
+      wayPrice = otherWay().priceCentavos;
+    } catch {
+      wayPrice = 0;
+    }
+  }
+
+  const tab = (name: string, label: string) => (
+    <Press
+      key={name}
+      accessibilityRole="button"
+      accessibilityState={{ selected: wayName === name }}
+      style={[styles.way, wayName === name && styles.chosen]}
+      onPress={() => {
+        setWayName(name);
+        setAmount('');
+        setMessage('');
+      }}
+    >
+      <Text style={[styles.wayText, wayName === name && styles.chosenText]}>{label}</Text>
+    </Press>
+  );
+
   return (
     <Drawer title={units[0].name} onClose={onClose}>
       {!!note && <Text style={cards.warning}>{note}</Text>}
-      {perKilo && (
+      {ways.length > 0 && (
+        <View style={styles.two}>
+          {tab('', `By ${units[0].baseUnit === 'gram' ? 'kilo' : units[0].label}`)}
+          {ways.map((unit) => tab(unit.way!, `By ${unit.way}`))}
+        </View>
+      )}
+      {way && !way.anyAmount && (
+        <Press accessibilityRole="button" style={styles.add} onPress={addWay}>
+          <Text style={styles.chosenText}>
+            Add 1 {way.way} · {formatPeso(way.priceCentavos)}
+          </Text>
+        </Press>
+      )}
+      {way?.anyAmount && (
+        <>
+          <TextInput
+            accessibilityLabel={`How many ${way.way}`}
+            style={styles.input}
+            value={amount}
+            keyboardType="decimal-pad"
+            placeholder="0"
+            autoFocus
+            onChangeText={(text) => {
+              setAmount(text);
+              setMessage('');
+            }}
+          />
+          <Text style={cards.sub}>
+            {formatPeso(way.priceCentavos)} a {way.way}
+          </Text>
+          <Text style={styles.price}>{formatPeso(wayPrice)}</Text>
+          <Press accessibilityRole="button" accessibilityLabel={`Add by ${way.way}`} style={styles.add} onPress={addWay}>
+            <Text style={styles.chosenText}>Add</Text>
+          </Press>
+        </>
+      )}
+      {!way && perKilo && (
         <>
           <View style={styles.two}>
             {(['kilos', 'pesos'] as const).map((way) => (
@@ -109,7 +191,7 @@ export function SizeChooser({ units, note, onChoose, onClose }: Props) {
       )}
       {/* The priced sizes add with one tap. */}
       <View style={styles.sizes}>
-        {options.map((option) => (
+        {!way && options.map((option) => (
           <Press key={`${option.label}${option.baseQty}`} accessibilityRole="button" style={styles.size} onPress={() => onChoose(option, 'size')}>
             <Text style={styles.sizeText}>
               {option.label} · {formatPeso(option.priceCentavos)}

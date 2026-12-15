@@ -53,10 +53,10 @@ const SERVICES = `kind TEXT NOT NULL CHECK (kind IN ('cashin', 'cashout', 'load'
 
 const VERSION_1_TABLES = Object.keys(TABLES);
 
-export const TABLE_NAMES = [...VERSION_1_TABLES, 'services', 'price_groups'];
+export const TABLE_NAMES = [...VERSION_1_TABLES, 'services', 'price_groups', 'stock_marks'];
 
 /** Tables a backup of an older version does not have. */
-export const ADDED_IN: Record<string, number> = { services: 2, price_groups: 6 };
+export const ADDED_IN: Record<string, number> = { services: 2, price_groups: 6, stock_marks: 7 };
 
 const VERSION_1 = [
   // CHECK rules must come after all columns, so the common columns go first.
@@ -112,7 +112,7 @@ const SYNCED_IN_VERSION_5 = [
   'services',
 ];
 
-export const SYNCED_TABLES = [...SYNCED_IN_VERSION_5, 'price_groups'];
+export const SYNCED_TABLES = [...SYNCED_IN_VERSION_5, 'price_groups', 'stock_marks'];
 
 /** Notes every added or changed row of one table, to be sent to the other phones. */
 const noteChanges = (name: string) =>
@@ -153,8 +153,28 @@ const VERSION_6 = [
   ...noteChanges('price_groups'),
 ].join('\n');
 
+// Items that are only checked, and ways of selling that are not measured
+// against the stock (a kilo of something counted by piece, a glass from a
+// bottle). Marks ("running low") are a list of entries, so marking on one phone
+// never overwrites a price changed on another.
+const VERSION_7 = [
+  // NULL keeps a stock number; 'check' keeps none.
+  'ALTER TABLE products ADD COLUMN tracking TEXT DEFAULT NULL;',
+  // Another way of selling: its own price and cost, and no stock change.
+  'ALTER TABLE product_units ADD COLUMN separate INTEGER NOT NULL DEFAULT 0;',
+  'ALTER TABLE product_units ADD COLUMN costCentavos INTEGER DEFAULT NULL;',
+  'ALTER TABLE product_units ADD COLUMN anyAmount INTEGER NOT NULL DEFAULT 0;',
+  // Set on a sale line sold another way; its baseQty is then thousandths of that way.
+  'ALTER TABLE sale_lines ADD COLUMN way TEXT DEFAULT NULL;',
+  `CREATE TABLE stock_marks (${COMMON}, productId TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('ok', 'low', 'out')), at INTEGER NOT NULL);`,
+  'CREATE INDEX stock_marks_seq ON stock_marks (seq);',
+  'CREATE INDEX marks_by_product ON stock_marks (productId);',
+  ...noteChanges('stock_marks'),
+].join('\n');
+
 /** One entry per version. Never edit a released one: add the next. */
-export const MIGRATIONS = [VERSION_1, VERSION_2, VERSION_3, VERSION_4, VERSION_5, VERSION_6];
+export const MIGRATIONS = [VERSION_1, VERSION_2, VERSION_3, VERSION_4, VERSION_5, VERSION_6, VERSION_7];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
 

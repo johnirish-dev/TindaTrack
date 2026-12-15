@@ -44,7 +44,16 @@ export type ProductForm = {
   ownGroupId?: string;
   /** Saved with deals or in a group, so emptying them must take that away. */
   hadPricing?: boolean;
+  /** Other ways of selling, such as by the kilo or by the glass. */
+  ways: WayRow[];
+  /** Keep no stock number, only marks. Always so when there are other ways. */
+  check: boolean;
+  hadCheck?: boolean;
 };
+
+export type WayRow = { id?: string; name: string; price: string; cost: string; anyAmount: boolean };
+
+export const emptyWay = (): WayRow => ({ name: '', price: '', cost: '', anyAmount: false });
 
 export type DealRow = { count: string; price: string };
 
@@ -62,6 +71,8 @@ export const emptyForm = (baseUnit: BaseUnit = 'piece'): ProductForm => ({
   group: '',
   groupName: '',
   deals: [],
+  ways: [],
+  check: false,
 });
 
 /** "24" pieces, or "0.25" or "1/4" kilo as grams. Null if unclear. */
@@ -124,6 +135,35 @@ function pricingOf(form: ProductForm, units: NewProduct['units']): NewProduct['p
   return { groupId, name, deals: [[1, single.priceCentavos], ...extras] };
 }
 
+/** The other ways, as units. A name must not repeat a size or another way. */
+function wayUnits(rows: WayRow[], taken: Set<string>): NewProduct['units'] {
+  return rows
+    .filter((way) => way.id || way.name.trim() || way.price.trim() || way.cost.trim())
+    .map((way) => {
+      const label = way.name.trim();
+      if (!label) throw new Error('Name each other way of selling, such as kilo');
+      if (taken.has(label.toLowerCase())) throw new Error(`"${label}" is listed twice`);
+      taken.add(label.toLowerCase());
+      const priceCentavos = parsePeso(way.price);
+      if (!priceCentavos) throw new Error(`Enter the price for 1 ${label}`);
+      const costCentavos = way.cost.trim() ? parsePeso(way.cost) : null;
+      if (way.cost.trim() && !costCentavos) throw new Error(`The cost of 1 ${label} is not valid`);
+      return {
+        id: way.id,
+        label,
+        baseQty: 1,
+        priceCentavos,
+        isSale: true,
+        isPurchase: false,
+        quickButton: false,
+        barcodes: [],
+        separate: true,
+        costCentavos,
+        anyAmount: way.anyAmount,
+      };
+    });
+}
+
 /** Throws a short message for the first thing that is missing or unclear. */
 export function toProduct(form: ProductForm): NewProduct {
   const name = form.name.trim();
@@ -181,6 +221,10 @@ export function toProduct(form: ProductForm): NewProduct {
   const stock = amount(form.stock, 'Stock now');
   const cost = typedCost(form);
 
+  const ways = wayUnits(form.ways, labels);
+  // The app cannot tell how much stock another way takes, so no number is kept.
+  const check = form.check || ways.length > 0;
+
   return {
     // With stock, the cost goes in with it; without, it is kept on its own.
     cost: stock ? undefined : (cost ?? undefined),
@@ -189,7 +233,8 @@ export function toProduct(form: ProductForm): NewProduct {
     category: form.category.trim() || 'Other',
     baseUnit: form.baseUnit,
     lowStockQty: amount(form.lowStock, 'Low stock amount') ?? 0,
-    units,
+    units: [...units, ...ways],
+    tracking: check ? 'check' : form.hadCheck ? null : undefined,
     pricing: pricingOf(form, units),
     opening: stock
       ? { qty: stock, paidCentavos: cost ? divideRounded(cost.paidCentavos * stock, cost.forQty) : undefined }

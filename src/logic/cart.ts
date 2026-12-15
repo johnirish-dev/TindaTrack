@@ -1,6 +1,6 @@
 /** The sale being built. It is saved as text so closing the app does not lose it. */
 import { bestPrice, howText, splitTotal, type Pool } from './deals';
-import { optionForAmount, optionForQuantity, type Line, type SellOption } from './selling';
+import { ONE, optionForAmount, optionForQuantity, optionForWay, type Line, type SellOption } from './selling';
 
 /** How the line was chosen, so its price can be worked out again later. */
 export type Kind = 'size' | 'kilos' | 'pesos';
@@ -17,11 +17,14 @@ export type CartLine = {
   kind: Kind;
   /** Set when this line is priced together with others (see deals.ts). */
   pool?: Pool;
+  /** Sold another way (see selling.ts); unitQty is then thousandths of it. */
+  way?: string;
 };
 
 export const MAX_COUNT = 9999;
 
-export const keyOf = (productId: string, option: SellOption) => `${productId}|${option.baseQty}|${option.priceCentavos}`;
+export const keyOf = (productId: string, option: SellOption) =>
+  `${productId}|${option.way ? `${option.way}|` : ''}${option.baseQty}|${option.priceCentavos}`;
 
 /** The same thing at the same price shares one line. */
 export function addToCart(
@@ -35,8 +38,9 @@ export function addToCart(
   if (cart.some((line) => line.key === key)) {
     return cart.map((line) => (line.key === key ? { ...line, count: Math.min(MAX_COUNT, line.count + 1) } : line));
   }
-  const { label, baseQty, priceCentavos, pool } = option;
-  return [...cart, { key, productId, name, label, count: 1, unitQty: baseQty, priceCentavos, kind, ...(pool && { pool }) }];
+  const { label, baseQty, priceCentavos, pool, way } = option;
+  const line = { key, productId, name, label, count: 1, unitQty: baseQty, priceCentavos, kind, ...(pool && { pool }), ...(way && { way }) };
+  return [...cart, line];
 }
 
 /** Zero or less takes the line out. */
@@ -73,7 +77,7 @@ export function priceCart(cart: CartLine[]) {
 
 export const cartTotal = (cart: CartLine[]) => priceCart(cart).total;
 
-export function toSaleLines(cart: CartLine[]): (Line & { productId: string })[] {
+export function toSaleLines(cart: CartLine[]): (Line & { productId: string; way?: string })[] {
   const priced = priceCart(cart).lines;
   return cart.map((line) => ({
     productId: line.productId,
@@ -81,6 +85,7 @@ export function toSaleLines(cart: CartLine[]): (Line & { productId: string })[] 
     count: line.count,
     baseQty: line.unitQty * line.count,
     totalCentavos: priced.get(line.key)!,
+    ...(line.way && { way: line.way }),
   }));
 }
 
@@ -100,11 +105,17 @@ export function readCart(text: string | undefined): CartLine[] {
   );
 }
 
-type CurrentUnit = SellOption & { productId: string; name: string; baseUnit: 'piece' | 'gram' };
+type CurrentUnit = SellOption & { productId: string; name: string; baseUnit: 'piece' | 'gram'; anyAmount?: boolean };
 
 /** The line at today's price, or null when it can no longer be sold that way. */
 function atTodaysPrice(line: CartLine, units: CurrentUnit[]): SellOption | null {
-  const sizes = units.filter((unit) => unit.productId === line.productId);
+  const all = units.filter((unit) => unit.productId === line.productId);
+  if (line.way) {
+    const way = all.find((unit) => unit.way === line.way);
+    if (!way || (!way.anyAmount && line.unitQty !== ONE)) return null;
+    return optionForWay({ label: line.way, priceCentavos: way.priceCentavos, anyAmount: !!way.anyAmount }, line.unitQty);
+  }
+  const sizes = all.filter((unit) => !unit.way);
   if (line.kind === 'size') {
     const same = sizes.filter((unit) => unit.baseQty === line.unitQty);
     return same.find((unit) => unit.label === line.label) ?? same[0] ?? null;
@@ -138,25 +149,33 @@ export function refreshCart(cart: CartLine[], units: CurrentUnit[]): { cart: Car
     const same = fresh.find((other) => other.key === key);
     if (same) same.count = Math.min(MAX_COUNT, same.count + line.count);
     else {
-      const { label, baseQty, priceCentavos, pool } = option;
+      const { label, baseQty, priceCentavos, pool, way } = option;
       // The group or its prices may have changed, so the saved ones are never kept.
       const { pool: _old, ...rest } = line;
-      fresh = [...fresh, { ...rest, key, name, label, unitQty: baseQty, priceCentavos, ...(pool && { pool }) }];
+      fresh = [...fresh, { ...rest, key, name, label, unitQty: baseQty, priceCentavos, ...(pool && { pool }), ...(way && { way }) }];
     }
   }
   return { cart: fresh, removed };
 }
-type SoldLine = { productId: string; name: string; label: string; count: number; baseQty: number; totalCentavos: number };
+type SoldLine = {
+  productId: string;
+  name: string;
+  label: string;
+  count: number;
+  baseQty: number;
+  totalCentavos: number;
+  way?: string | null;
+};
 
 /** The lines of an undone sale, ready to be put back and corrected. */
 export function fromSale(lines: SoldLine[], units: CurrentUnit[]): CartLine[] {
-  return lines.map(({ productId, name, label, count, baseQty, totalCentavos }) => {
+  return lines.map(({ productId, name, label, count, baseQty, totalCentavos, way }) => {
     const unitQty = baseQty / count;
     // A deal's share may not divide evenly: the price is worked out again anyway.
     const priceCentavos = Math.max(1, Math.round(totalCentavos / count));
     const sized = units.some((unit) => unit.productId === productId && unit.baseQty === unitQty && unit.label === label);
     const kind: Kind = sized ? 'size' : label.endsWith(' kilo') ? 'kilos' : label.startsWith('₱') ? 'pesos' : 'size';
-    const key = keyOf(productId, { label, baseQty: unitQty, priceCentavos });
-    return { key, productId, name, label, count, unitQty, priceCentavos, kind };
+    const key = keyOf(productId, { label, baseQty: unitQty, priceCentavos, ...(way && { way }) });
+    return { key, productId, name, label, count, unitQty, priceCentavos, kind, ...(way && { way }) };
   });
 }

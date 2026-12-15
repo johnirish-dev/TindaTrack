@@ -11,7 +11,7 @@ export type Movement = Undoable & {
   paidCentavos?: number;
   /** What was counted. On a cost-only entry (qty 0): how much paidCentavos bought. */
   countedQty?: number;
-  /** 'harvest', 'made', or 'used' for making something else. */
+  /** 'harvest', 'made', 'used' for making something else, or 'latest' for a cost that replaces the old one. */
   why?: string | null;
   /** Order of saving, used when two changes have the same time. */
   seq?: number;
@@ -74,7 +74,9 @@ export function applyMovement(before: Inventory, movement: Movement): Inventory 
     if (movement.qty <= 0) throw new Error('A restock must add stock');
     // With nothing (or less) on hand, or stock of unknown cost, there is no old
     // cost to blend with: everything on hand takes the new cost.
-    if (before.qty <= 0 || !before.costKnown) {
+    // For an item that is only checked the stock number means little, so the
+    // newest price paid is its cost.
+    if (before.qty <= 0 || !before.costKnown || movement.why === 'latest') {
       unitCentavos = paid;
       unitQty = movement.qty;
       valueCentavos = qty > 0 ? divideRounded(paid * qty, movement.qty) : 0;

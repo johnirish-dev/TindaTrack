@@ -13,7 +13,7 @@ import { Chart, PROFIT_COLOR } from './Chart';
 import { DayPicker } from './DayPicker';
 import { Header, type IconName } from './Header';
 import { Press } from './Press';
-import { daysText, stockText } from './sellingText';
+import { daysText, markText, stockText } from './sellingText';
 import { BigButton, Drawer } from './Sheet';
 import { Text } from './Text';
 import { colors, digits, radius, space } from './theme';
@@ -277,11 +277,11 @@ export function ReportsScreen({ store, refresh = 0 }: { store: Store; refresh?: 
                 <View key={item.id} style={[cards.row, index > 0 && cards.divide]}>
                   <View style={cards.grow}>
                     <Text style={cards.name}>{item.name}</Text>
-                    {item.stock > 0 && item.daysLeft !== null && (
+                    {item.tracking !== 'check' && item.stock > 0 && item.daysLeft !== null && (
                       <Text style={cards.sub}>about {daysText(item.daysLeft)} left</Text>
                     )}
                   </View>
-                  <Text style={cards.tag}>{stockText(item.stock, item.baseUnit)}</Text>
+                  <Text style={cards.tag}>{item.tracking === 'check' ? markText(item.mark) : stockText(item.stock, item.baseUnit)}</Text>
                 </View>
               ))}
             </View>

@@ -282,3 +282,31 @@ test('a group spread over two categories has one box', async () => {
   expect(screen.getAllByText('Sweets, 2 pieces')).toHaveLength(1);
   expect(screen.getAllByLabelText('Remove one Biscuit piece')).toHaveLength(1);
 });
+
+test('sold by piece or by the kilo: the panel asks once, then + repeats the last choice', async () => {
+  await store.addProduct({
+    name: 'Hotdog',
+    category: 'Food',
+    baseUnit: 'piece',
+    lowStockQty: 0,
+    tracking: 'check',
+    units: [
+      { label: 'piece', baseQty: 1, priceCentavos: 800 },
+      { label: 'kilo', baseQty: 1, priceCentavos: 18000, separate: true, anyAmount: true },
+    ],
+  });
+  await open();
+  expect(screen.getByText('₱8 · ₱180 a kilo')).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText('Add Hotdog'));
+  await fireEvent.press(screen.getByText('piece · ₱8'));
+  await fireEvent.press(screen.getByText('Hotdog'));
+  await fireEvent.press(screen.getByText('By kilo'));
+  await fireEvent.changeText(screen.getByLabelText('How many kilo'), '1/2');
+  await fireEvent.press(screen.getByLabelText('Add by kilo'));
+  expect(screen.getByLabelText('Total ₱98')).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText('More Hotdog'));
+  expect(screen.getByLabelText('Total ₱188')).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText('Less Hotdog'));
+  await fireEvent.press(screen.getByLabelText('Less Hotdog'));
+  expect(screen.getByLabelText('Total ₱8')).toBeTruthy();
+});

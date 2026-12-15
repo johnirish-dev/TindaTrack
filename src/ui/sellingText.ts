@@ -17,5 +17,8 @@ export function sellingText({ baseUnit, enoughData, avgPerDay, daysLeft }: Selli
   return `Sells about ${perDay} a day${left}`;
 }
 
+/** What to say about an item that is only checked. */
+export const markText = (mark: string | null | undefined) => (mark === 'out' ? 'Out' : mark === 'low' ? 'Running low' : 'Enough');
+
 export const stockText = (stock: number, baseUnit: 'piece' | 'gram') =>
   stock <= 0 ? 'Out of stock' : `${formatStock(stock, baseUnit)} in stock`;

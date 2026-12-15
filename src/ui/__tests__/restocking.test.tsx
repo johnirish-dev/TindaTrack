@@ -164,3 +164,84 @@ test('"Always this size" makes the changed size the usual one', async () => {
   expect(await screen.findByText(/Added to your stock/)).toBeTruthy();
   expect((await store.outlook())[0].usualQty).toBe(10);
 });
+
+test('what the family marked is bought from its own list, with or without the amount', async () => {
+  const rice = await store.addProduct({
+    name: 'Rice',
+    category: 'Food',
+    baseUnit: 'gram',
+    lowStockQty: 0,
+    tracking: 'check',
+    units: [{ label: '1 kilo', baseQty: 1000, priceCentavos: 5500 }],
+  });
+  await store.markStock(rice, 'low');
+  await start();
+  expect(await screen.findByText('Marked by the family')).toBeTruthy();
+  await fireEvent.press(screen.getByText('Rice'));
+  await fireEvent.changeText(screen.getByLabelText('Total paid, if you know it'), '440');
+  await fireEvent.changeText(screen.getByLabelText('How much did you buy'), '10');
+  await fireEvent.press(screen.getByText('Bought'));
+  expect(screen.getByText('Bought · paid ₱440')).toBeTruthy();
+  expect(screen.getByText('Spent ₱440')).toBeTruthy();
+  await fireEvent.press(screen.getByText('Finish'));
+  expect(await screen.findByText('Added to your stock · ₱440')).toBeTruthy();
+  const product = await store.getProduct(rice);
+  expect(product.mark).toBe('ok');
+  expect(product.inventory.unitCentavos / product.inventory.unitQty).toBe(4.4);
+});
+
+test('the stock panel records what the family took', async () => {
+  const saved = jest.fn();
+  const product = (await store.listProducts())[0];
+  await render(<CountDrawer store={store} product={product} onSaved={saved} onClose={jest.fn()} />);
+  await fireEvent.press(screen.getByLabelText('More'));
+  await fireEvent.press(screen.getByText('Save what we took'));
+  await waitFor(() => expect(saved).toHaveBeenCalled());
+  expect(await stock()).toBe(4);
+});
+
+test('a checked item is only marked, with no number to type', async () => {
+  await store.updateProduct(productId, {
+    name: 'Egg',
+    category: 'Food',
+    baseUnit: 'piece',
+    lowStockQty: 0,
+    tracking: 'check',
+    units: [{ label: 'piece', baseQty: 1, priceCentavos: 900 }],
+  });
+  const saved = jest.fn();
+  const product = (await store.listProducts())[0];
+  await render(<CountDrawer store={store} product={product} onSaved={saved} onClose={jest.fn()} />);
+  expect(screen.queryByLabelText('How many pieces do you see?')).toBeNull();
+  await fireEvent.press(screen.getByText('Out'));
+  await waitFor(() => expect(saved).toHaveBeenCalled());
+  expect((await store.listProducts())[0].mark).toBe('out');
+});
+
+const greens = (name: string, extra: object = {}) =>
+  store.addProduct({
+    name,
+    category: 'Vegetables',
+    baseUnit: 'piece',
+    lowStockQty: 0,
+    tracking: 'check',
+    units: [{ label: 'tali', baseQty: 1, priceCentavos: 1000 }],
+    ...extra,
+  });
+
+test('grown items are never listed to buy, and a buy without the amount only takes the mark away', async () => {
+  const grown = await greens('Kangkong', { source: 'grown' });
+  const bought = await greens('Pechay');
+  await store.markStock(grown, 'low');
+  await store.markStock(bought, 'out');
+  await start();
+  await screen.findByText('Pechay');
+  expect(screen.queryByText('Kangkong')).toBeNull();
+  await fireEvent.press(screen.getByText('Pechay'));
+  await fireEvent.changeText(screen.getByLabelText('Total paid, if you know it'), '50');
+  await fireEvent.press(screen.getByText('Bought'));
+  await fireEvent.press(screen.getByText('Finish'));
+  expect(await screen.findByText('Bought · ₱50')).toBeTruthy();
+  expect((await store.listProducts()).find((p) => p.id === bought)!.mark).toBe('ok');
+  expect(await store.recentRestocks()).toEqual([]);
+});

@@ -73,6 +73,8 @@ export function SellScreen({ store, focusKey, onServices }: { store: Store; focu
   const saving = useRef(false);
   // The latest values, for work that finishes after a scan.
   const cartNow = useRef<CartLine[]>([]);
+  /** The line of each product that was added last: + and − work on it. */
+  const lastKey = useRef(new Map<string, string>());
   const unitsNow = useRef<SellUnit[]>([]);
 
   const say = (error: unknown) => setMessage(error instanceof Error ? error.message : String(error));
@@ -103,6 +105,7 @@ export function SellScreen({ store, focusKey, onServices }: { store: Store; focu
 
   function add(productId: string, option: SellOption, kind: Kind = 'size') {
     setSold(null);
+    lastKey.current.set(productId, keyOf(productId, option));
     keep(addToCart(cartNow.current, productId, sizesOf(productId)[0].name, option, kind));
     setChoosing(null);
     setSearch('');
@@ -201,7 +204,9 @@ export function SellScreen({ store, focusKey, onServices }: { store: Store; focu
       cartNow.current = [];
       setCart([]);
       const stock = await store.listProducts();
-      const below = stock.filter((p) => p.stock < 0 && lines.some((line) => line.productId === p.id)).map((p) => p.name);
+      const below = stock
+        .filter((p) => p.stock < 0 && p.tracking !== 'check' && lines.some((line) => line.productId === p.id))
+        .map((p) => p.name);
       setSold({
         saleId,
         title: extra.via
@@ -243,15 +248,20 @@ export function SellScreen({ store, focusKey, onServices }: { store: Store; focu
   if (!cart) return <Text style={styles.note}>{message || 'Please wait...'}</Text>;
 
   const wanted = search.trim().toLowerCase();
-  const products = [...new Map(units.map((unit) => [unit.productId, unit])).values()];
+  // The usual sizes; other ways of selling are chosen inside the size panel.
+  const sizes = units.filter((unit) => !unit.way);
+  const products = [...new Map(sizes.map((unit) => [unit.productId, unit])).values()];
+  const waysOf = (productId: string) => units.filter((unit) => unit.productId === productId && unit.way);
+  /** Loose goods and items sold other ways have one box each, which opens the panel. */
+  const hasPanel = (unit: SellUnit) => unit.baseUnit === 'gram' || waysOf(unit.productId).length > 0;
   const categories = [...new Set(products.map((p) => p.category).filter(Boolean))].sort();
   const only = categories.includes(category) ? category : '';
   const inCategory = (p: SellUnit) => !only || p.category === only;
   const results = wanted ? products.filter((p) => inCategory(p) && p.name.toLowerCase().includes(wanted)).slice(0, 8) : [];
   // Loose goods always have a button; other items only when switched on.
   const buttons = [
-    ...products.filter((p) => p.baseUnit === 'gram'),
-    ...units.filter((u) => u.baseUnit === 'piece' && u.quickButton),
+    ...products.filter(hasPanel),
+    ...sizes.filter((u) => u.quickButton && !hasPanel(u)),
     // Items of a price group (candies) come first, together.
   ].sort((a, b) => Number(!a.pool?.name) - Number(!b.pool?.name));
 
@@ -270,7 +280,16 @@ export function SellScreen({ store, focusKey, onServices }: { store: Store; focu
    * A box that adds on tap. Once in the sale it shows how many in a circle on
    * its corner, and the + becomes a − + pill.
    */
-  const tile = (key: string, title: string, detail: string, onAdd: () => void, count = 0, onLess?: () => void, label = title) => (
+  const tile = (
+    key: string,
+    title: string,
+    detail: string,
+    onAdd: () => void,
+    count = 0,
+    onLess?: () => void,
+    label = title,
+    onMore = onAdd,
+  ) => (
     <Animated.View key={key} layout={LinearTransition.duration(180)} style={[styles.tile, count > 0 && styles.picked]}>
       <Press accessibilityRole="button" style={styles.hit} onPress={onAdd}>
         <Text style={styles.tileText} numberOfLines={2}>
@@ -283,7 +302,7 @@ export function SellScreen({ store, focusKey, onServices }: { store: Store; focu
       {count > 0 && onLess ? (
         <Animated.View entering={FadeIn.duration(160)} style={styles.pill}>
           {round('remove', `Less ${label}`, onLess)}
-          {round('add', `More ${label}`, onAdd)}
+          {round('add', `More ${label}`, onMore)}
         </Animated.View>
       ) : (
         <View style={styles.plus}>{round('add', `Add ${title}`, onAdd)}</View>
@@ -298,9 +317,8 @@ export function SellScreen({ store, focusKey, onServices }: { store: Store; focu
     </Animated.View>
   );
 
-  const lineFor = (unit: SellUnit) =>
-    unit.baseUnit === 'piece' ? cart.find((line) => line.key === keyOf(unit.productId, unit)) : undefined;
-  const looseIds = new Set(buttons.filter((unit) => unit.baseUnit === 'gram').map((unit) => unit.productId));
+  const lineFor = (unit: SellUnit) => (hasPanel(unit) ? undefined : cart.find((line) => line.key === keyOf(unit.productId, unit)));
+  const looseIds = new Set(buttons.filter(hasPanel).map((unit) => unit.productId));
   const onButtons = new Set(buttons.map((unit) => lineFor(unit)?.key));
   // Scanned and searched items have no button: they get a box of their own.
   const others = cart.filter((line) => !onButtons.has(line.key) && !looseIds.has(line.productId));
@@ -309,27 +327,36 @@ export function SellScreen({ store, focusKey, onServices }: { store: Store; focu
   const priced = priceCart(cart);
   const amountOf = (line: CartLine) => priced.lines.get(line.key)!;
 
-  /** The price shown on a search result. */
+  /** The price shown on a button and on a search result, with the first other way. */
   const priceOf = (product: SellUnit) => {
-    const pooled = units.find((u) => u.productId === product.productId && u.pool);
-    if (pooled) return dealText(pooled.pool!.deals);
-    if (product.baseUnit === 'piece') return formatPeso(product.priceCentavos);
-    const kilo = units.find((u) => u.productId === product.productId && u.baseQty === 1000);
-    return kilo ? `${formatPeso(kilo.priceCentavos)} a kilo` : 'Choose amount';
+    const mine = sizes.filter((u) => u.productId === product.productId);
+    const pooled = mine.find((u) => u.pool);
+    const kilo = mine.find((u) => u.baseQty === 1000);
+    const usual = pooled
+      ? dealText(pooled.pool!.deals)
+      : product.baseUnit === 'piece'
+        ? formatPeso(product.priceCentavos)
+        : kilo
+          ? `${formatPeso(kilo.priceCentavos)} a kilo`
+          : 'Choose amount';
+    const way = waysOf(product.productId)[0];
+    return way ? `${usual} · ${formatPeso(way.priceCentavos)} a ${way.way}` : usual;
   };
 
   const buttonTile = (unit: SellUnit) => {
-    if (unit.baseUnit === 'gram') {
+    if (hasPanel(unit)) {
       const mine = cart.filter((line) => line.productId === unit.productId);
-      const kilo = units.find((u) => u.productId === unit.productId && u.baseQty === 1000);
-      const last = mine.at(-1);
+      const last = mine.find((line) => line.key === lastKey.current.get(unit.productId)) ?? mine.at(-1);
       return tile(
         unit.productId,
         unit.name,
-        kilo ? `${formatPeso(kilo.priceCentavos)} a kilo` : 'Choose amount',
+        priceOf(unit),
         () => pick(unit.productId),
         mine.reduce((sum, line) => sum + line.count, 0),
         last && (() => change(last, last.count - 1)),
+        unit.name,
+        // With other ways, + adds one more of the last choice instead of asking again.
+        last && waysOf(unit.productId).length ? () => change(last, last.count + 1) : undefined,
       );
     }
     const line = lineFor(unit);
@@ -610,7 +637,8 @@ export function SellScreen({ store, focusKey, onServices }: { store: Store; focu
       {checking && <PriceCheck store={store} onClose={() => setChecking(false)} />}
       {choosing && (
         <SizeChooser
-          units={sizesOf(choosing.productId)}
+          units={sizesOf(choosing.productId).filter((unit) => !unit.way)}
+          ways={sizesOf(choosing.productId).filter((unit) => unit.way)}
           note={choosing.note}
           onChoose={(option, kind) => add(choosing.productId, option, kind)}
           onClose={() => setChoosing(null)}
