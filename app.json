@@ -43,7 +43,8 @@
       ],
       "expo-sqlite",
       "expo-sharing",
-      "expo-font"
+      "expo-font",
+      "expo-mlkit-ocr"
     ],
     "extra": {
       "router": {

@@ -116,7 +116,7 @@ export default function More() {
     </Pressable>
   );
 
-  const link = (href: '/demo' | '/scan-test', icon: IconName, label: string, first = false) => (
+  const link = (href: '/demo' | '/scan-test' | '/receipt-test', icon: IconName, label: string, first = false) => (
     <Link href={href} asChild>
       <Pressable accessibilityRole="button" style={StyleSheet.flatten([cards.row, !first && cards.divide])}>
         <Ionicons name={icon} size={24} color={colors.greenDeep} />
@@ -153,6 +153,7 @@ export default function More() {
         <View style={cards.card}>
           {link('/demo', 'flask-outline', 'Demo data', true)}
           {link('/scan-test', 'scan-outline', 'Scan test')}
+          {link('/receipt-test', 'receipt-outline', 'Receipt test')}
         </View>
       </ScrollView>
     </Screen>

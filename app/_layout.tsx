@@ -42,6 +42,7 @@ export default function RootLayout() {
           <Stack.Screen name="buy" options={{ title: 'Buy stock' }} />
           <Stack.Screen name="demo" options={{ title: 'Demo data' }} />
           <Stack.Screen name="scan-test" options={{ title: 'Scan test' }} />
+          <Stack.Screen name="receipt-test" options={{ title: 'Receipt test' }} />
         </Stack>
       </IntroGate>
       <ConfirmHost />
